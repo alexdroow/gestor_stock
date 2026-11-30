@@ -1,9 +1,9 @@
-/* Hallmark · shape: Split Studio · genre: editorial · theme: Atelier, Sucree brand · job: book · draw: d088cc
- * hero: Split Stage · nav: wordmark, categories, cart and account · footer: inherited Sucree links · imagery: live product photo · signature: catalog cake beside its booking action
- * axes: paper, orange signal, Sucree type · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H5 E4 S4 R4 V4 · weakest: restraint, keep the catalog actions familiar */
-/* Hallmark · posture: the orange signal stays on one compact booking action and small accents */
-/* Hallmark · draw d088cc · swap Poster for Split Stage because the live product needs room beside the booking action */
+/* Hallmark · shape: Split Studio · genre: playful · theme: Halftone (by request) · job: book · redesign: restyle
+ * hero: Split Stage · nav: wordmark, categories, cart and account · footer: inherited Sucree links · imagery: live product photo · signature: catalog cake beside its booking action · halftone: cream stock and Sucree orange spot
+ * axes: orange spot, slab display, halftone band · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E4 S5 R4 V4 · weakest: variety, preserve the familiar catalog structure and give the hero one print signature */
+/* Hallmark · redesign restyle · built: the project · redesign: restyle */
+/* Hallmark · posture: committed · the orange spot belongs to the booking control and the short dot band */
 @import "./tokens.css";
 @import "./base.css";
 
@@ -20,7 +20,7 @@ body.tienda-beta-editorial .beta-preview-ribbon {
   margin: var(--space-sm) auto 0;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-input);
   background: var(--color-paper-2);
   color: var(--color-ink-2);
   box-shadow: none;
@@ -73,7 +73,7 @@ body.tienda-beta-editorial .topbar-nav {
 body.tienda-beta-editorial .topbar-nav-btn {
   min-height: 40px;
   border-color: transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-input);
   color: var(--color-ink-2);
   font: 600 var(--text-sm)/1.2 var(--font-body);
 }
@@ -90,7 +90,7 @@ body.tienda-beta-editorial .menu-quick-btn,
 body.tienda-beta-editorial .desktop-cart-toggle {
   min-height: 42px;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-input);
   background: var(--color-card);
   color: var(--color-ink-2);
   box-shadow: none;
@@ -119,13 +119,23 @@ body.tienda-beta-editorial .content {
 }
 
 body.tienda-beta-editorial .beta-store-hero {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
   align-items: center;
   gap: clamp(var(--space-lg), 4vw, var(--space-2xl));
-  min-height: min(66vh, 680px);
+  min-height: min(66svh, 680px);
   padding: clamp(28px, 5vw, 72px) 0;
   border-bottom: 1px solid var(--color-rule);
+}
+
+body.tienda-beta-editorial .beta-halftone-band {
+  height: 24px;
+  background-color: var(--color-paper-2);
+  background-image: radial-gradient(var(--color-dot) var(--halftone-dot), transparent calc(var(--halftone-dot) + 0.5px));
+  background-position: 0 0;
+  background-size: var(--halftone-size) var(--halftone-size);
+  mask-image: linear-gradient(90deg, var(--color-ink) 0%, var(--color-ink) 45%, transparent 100%);
 }
 
 body.tienda-beta-editorial .beta-store-hero__copy {
@@ -135,7 +145,7 @@ body.tienda-beta-editorial .beta-store-hero__copy {
 
 body.tienda-beta-editorial .beta-store-hero__note {
   margin-bottom: var(--space-md);
-  color: var(--color-accent);
+  color: var(--color-accent-deep);
   font-size: var(--text-sm);
   font-weight: 650;
 }
@@ -173,23 +183,25 @@ body.tienda-beta-editorial .beta-store-button {
   justify-content: center;
   padding: 0 var(--space-lg);
   border: 1px solid var(--color-cta);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-input);
   background: var(--color-cta);
   color: var(--color-cta-ink);
   font-size: var(--text-md);
   font-weight: 700;
   text-decoration: none;
   max-width: 280px;
-  transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  transition: background-color var(--dur-short) var(--ease-out);
 }
 
 body.tienda-beta-editorial .beta-store-button:hover {
   background: var(--color-cta-hover);
-  transform: translateY(-1px);
 }
 
-body.tienda-beta-editorial .beta-store-button:active {
-  transform: translateY(1px);
+body.tienda-beta-editorial .beta-store-button:active,
+body.tienda-beta-editorial .cake-card__action:active,
+body.tienda-beta-editorial .checkout-btn:active,
+body.tienda-beta-editorial .btn-primary:active {
+  background: var(--color-cta-hover);
 }
 
 body.tienda-beta-editorial .beta-store-text-link {
@@ -209,8 +221,8 @@ body.tienda-beta-editorial .beta-store-hero__photo {
   aspect-ratio: 4 / 3;
   margin: 0;
   overflow: hidden;
-  border: 1px solid var(--color-rule);
-  border-radius: 4px;
+  border: 1px solid var(--color-ink);
+  border-radius: 0;
   background: var(--color-paper-2);
 }
 
@@ -244,14 +256,86 @@ body.tienda-beta-editorial .tienda-estado-banner {
 body.tienda-beta-editorial .section,
 body.tienda-beta-editorial .item-card,
 body.tienda-beta-editorial .cart-panel {
-  border-color: var(--color-rule);
-  border-radius: var(--radius-card);
-  background: var(--color-card);
+  border: 0;
+  border-top: var(--rule-bar) solid var(--color-ink);
+  border-bottom: 1px solid var(--color-rule);
+  border-radius: 0;
+  background: var(--color-paper);
   box-shadow: none;
 }
 
 body.tienda-beta-editorial .section {
   padding: var(--space-lg);
+}
+
+body.tienda-beta-editorial .item-card {
+  background: var(--color-paper-2);
+}
+
+body.tienda-beta-editorial .item-card.oferta {
+  border-right: 0;
+  border-bottom: 1px solid var(--color-rule);
+  border-left: 0;
+}
+
+body.tienda-beta-editorial .item-card.oferta::before {
+  display: none;
+}
+
+body.tienda-beta-editorial .item-card:hover {
+  border-color: var(--color-ink);
+  box-shadow: none;
+}
+
+body.tienda-beta-editorial .item-photo {
+  background: var(--color-paper-2);
+}
+
+body.tienda-beta-editorial .cake-card__favorite,
+body.tienda-beta-editorial .cake-card__action,
+body.tienda-beta-editorial .photo-add,
+body.tienda-beta-editorial .checkout-btn,
+body.tienda-beta-editorial .btn-primary {
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-input);
+  background: var(--color-cta);
+  color: var(--color-cta-ink);
+  box-shadow: none;
+}
+
+body.tienda-beta-editorial .cake-card__favorite {
+  width: 40px;
+  height: 40px;
+  backdrop-filter: none;
+}
+
+body.tienda-beta-editorial .cake-card__action:hover,
+body.tienda-beta-editorial .checkout-btn:hover,
+body.tienda-beta-editorial .btn-primary:hover {
+  background: var(--color-cta-hover);
+}
+
+body.tienda-beta-editorial .fav-tag,
+body.tienda-beta-editorial .offer-custom-badge {
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-input);
+  background: var(--color-cta);
+  color: var(--color-ink);
+}
+
+body.tienda-beta-editorial .stock {
+  border-radius: var(--radius-input);
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+}
+
+body.tienda-beta-editorial .agotado-overlay {
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-input);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 body.tienda-beta-editorial .section h2,
@@ -260,11 +344,6 @@ body.tienda-beta-editorial .cart-panel h3 {
   color: var(--color-ink);
   font-family: var(--font-display);
   font-size: var(--text-title);
-}
-
-body.tienda-beta-editorial .item-card:hover {
-  border-color: var(--sucree-primary-300);
-  box-shadow: var(--shadow-lift);
 }
 
 body.tienda-beta-editorial .item-name {
@@ -278,7 +357,7 @@ body.tienda-beta-editorial .store-products-toolbar {
 body.tienda-beta-editorial .store-products-toolbar select,
 body.tienda-beta-editorial .store-view-btn {
   border-color: var(--color-rule);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-input);
   background: var(--color-card);
   color: var(--color-ink-2);
 }

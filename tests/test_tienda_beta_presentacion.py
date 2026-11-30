@@ -31,6 +31,8 @@ class TiendaBetaPresentacionTests(unittest.TestCase):
         beta_body = re.search(r"<body[^>]*\bclass=\"([^\"]*)\"", beta_html)
         self.assertIn("tienda-beta-editorial", beta_body.group(1) if beta_body else "")
         self.assertIn("css/tienda-beta/tienda-beta.css", beta_html)
+        self.assertIn("family=Chivo", beta_html)
+        self.assertIn('class="beta-halftone-band"', beta_html)
         self.assertIn('href="/tienda-beta?agenda=1">Agendar una torta</a>', beta_html)
         self.assertIn("/api/tienda/productos?ts=", beta_html)
 
@@ -38,6 +40,21 @@ class TiendaBetaPresentacionTests(unittest.TestCase):
         production_html = production.get_data(as_text=True)
         self.assertNotIn('class="tienda-beta-editorial"', production_html)
         self.assertNotIn("css/tienda-beta/tienda-beta.css", production_html)
+        self.assertNotIn("fonts.googleapis.com", production_html)
+
+    def test_beta_mobile_keeps_the_responsive_store_classes(self):
+        self._login_as_admin()
+        response = self.client.get(
+            "/tienda-beta",
+            headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        body = re.search(r"<body[^>]*\bclass=\"([^\"]*)\"", html)
+        self.assertIn("mobile-ui", body.group(1) if body else "")
+        self.assertIn("tienda-beta-editorial", body.group(1) if body else "")
+        self.assertIn('class="beta-halftone-band"', html)
 
     def test_beta_agenda_link_reuses_existing_agenda_mode(self):
         self._login_as_admin()

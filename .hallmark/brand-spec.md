@@ -11,6 +11,7 @@ Source: same-origin live storefront at `https://pasteleriasucree.cl/tienda` (HTT
 
 ## Beta treatment
 
-- Editorial composition inspired by the Atelier material, with official Sucrée orange replacing the theme's cool accent.
+- Halftone treatment uses cream paper, slab-serif display, square ink rules and a fading orange dot screen.
+- The official Sucrée orange remains the spot colour; the existing logo and color photographs remain untinted.
 - Existing logo assets and product photos returned by the real catalog are used; no testimonials, invented prices, or fabricated availability are introduced.
 - The beta route is administration-only and does not replace or add styling to `/tienda`.
