@@ -1413,26 +1413,6 @@ def tienda_publica():
     )
 
 
-@app.route('/tienda-beta')
-def tienda_presentacion_beta():
-    if not session.get(_ADMIN_SESSION_KEY):
-        return redirect(url_for("admin_login", next=request.full_path if request.query_string else request.path))
-    try:
-        personalizacion = _obtener_tienda_personalizacion()
-    except Exception:
-        personalizacion = _default_tienda_personalizacion()
-    force_agenda = str(request.args.get("agenda") or "0").strip().lower() in {"1", "true", "yes", "on"}
-    return render_template(
-        "tienda.html",
-        tienda_personalizacion=personalizacion,
-        force_agenda=force_agenda,
-        modo_presencial=False,
-        agenda_beta=False,
-        store_beta=True,
-        mobile_detected=_request_is_phone_mobile(),
-    )
-
-
 @app.route('/tienda/agendar')
 def tienda_publica_agendar():
     return redirect(url_for('tienda_publica_agendapedidos'))
