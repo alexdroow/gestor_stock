@@ -1,5 +1,6 @@
 import re
 import unittest
+from pathlib import Path
 
 import app as app_module
 
@@ -31,7 +32,7 @@ class TiendaBetaPresentacionTests(unittest.TestCase):
         beta_body = re.search(r"<body[^>]*\bclass=\"([^\"]*)\"", beta_html)
         self.assertIn("tienda-beta-editorial", beta_body.group(1) if beta_body else "")
         self.assertIn("css/tienda-beta/tienda-beta.css", beta_html)
-        self.assertIn("family=Chivo", beta_html)
+        self.assertNotIn("fonts.googleapis.com", beta_html)
         self.assertIn('class="beta-halftone-band"', beta_html)
         self.assertIn('href="/tienda-beta?agenda=1">Agendar una torta</a>', beta_html)
         self.assertIn("/api/tienda/productos?ts=", beta_html)
@@ -41,6 +42,13 @@ class TiendaBetaPresentacionTests(unittest.TestCase):
         self.assertNotIn('class="tienda-beta-editorial"', production_html)
         self.assertNotIn("css/tienda-beta/tienda-beta.css", production_html)
         self.assertNotIn("fonts.googleapis.com", production_html)
+
+        beta_css = Path("static/css/tienda-beta/tienda-beta.css").read_text(encoding="utf-8")
+        beta_tokens = Path("static/css/tienda-beta/tokens.css").read_text(encoding="utf-8")
+        self.assertIn("body.tienda-beta-editorial:not(.tienda-preview-agenda) .layout", beta_css)
+        self.assertIn("grid-template-columns: repeat(3, minmax(0, 1fr))", beta_css)
+        self.assertIn("--font-display: var(--store-serif", beta_tokens)
+        self.assertIn('--font-body: "Segoe UI", Tahoma, sans-serif', beta_tokens)
 
     def test_beta_mobile_keeps_the_responsive_store_classes(self):
         self._login_as_admin()

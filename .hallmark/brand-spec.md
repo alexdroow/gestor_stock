@@ -11,7 +11,8 @@ Source: same-origin live storefront at `https://pasteleriasucree.cl/tienda` (HTT
 
 ## Beta treatment
 
-- Halftone treatment uses cream paper, slab-serif display, square ink rules and a fading orange dot screen.
-- The official Sucrée orange remains the spot colour; the existing logo and color photographs remain untinted.
+- Full editorial shopfront redesign: a chocolate-framed live product hero, stronger category/product hierarchy, and responsive catalogue controls.
+- Keeps the original Georgia display face, Segoe UI interface type, Sucrée orange/chocolate/cream palette, logo and natural product photography.
+- All redesign styles are scoped to the beta storefront and are excluded while the cake-booking flow is active.
 - Existing logo assets and product photos returned by the real catalog are used; no testimonials, invented prices, or fabricated availability are introduced.
 - The beta route is administration-only and does not replace or add styling to `/tienda`.
