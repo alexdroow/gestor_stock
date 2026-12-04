@@ -99,20 +99,31 @@ class PosMonitoringService : Service() {
             "Nuevas (${status.pendingQuotes})",
             activityPendingIntent(showAgenda = true),
         ).build())
+        builder.addAction(Notification.Action.Builder(
+            null,
+            "Cerrar sesión",
+            activityPendingIntent(confirmLogout = true),
+        ).build())
         return builder.build().apply {
             flags = flags or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT
         }
     }
 
-    private fun activityPendingIntent(showOrders: Boolean = false, showAgenda: Boolean = false): PendingIntent {
+    private fun activityPendingIntent(
+        showOrders: Boolean = false,
+        showAgenda: Boolean = false,
+        confirmLogout: Boolean = false,
+    ): PendingIntent {
         val launch = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("show_orders", showOrders)
             putExtra("show_agenda_quotes", showAgenda)
+            putExtra("confirm_trusted_logout", confirmLogout)
         }
         val requestCode = when {
             showOrders -> REQUEST_OPEN_ORDERS
             showAgenda -> REQUEST_OPEN_AGENDA
+            confirmLogout -> REQUEST_CONFIRM_LOGOUT
             else -> REQUEST_OPEN_APP
         }
         return PendingIntent.getActivity(
@@ -151,5 +162,7 @@ class PosMonitoringService : Service() {
         private const val REQUEST_OPEN_ORDERS = 1411
         private const val REQUEST_OPEN_AGENDA = 1412
         private const val REQUEST_RESTORE_MONITOR = 1413
+        private const val REQUEST_CONFIRM_LOGOUT = 1414
+
     }
 }

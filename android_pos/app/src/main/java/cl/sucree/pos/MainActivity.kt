@@ -13,6 +13,8 @@ import android.content.Intent
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Environment
 import android.media.AudioAttributes
@@ -59,7 +61,33 @@ class MainActivity : Activity() {
     private var agendaPdfDialog: AlertDialog? = null
     private var agendaPdfProgress: ProgressBar? = null
     private var agendaPdfDownloadId = -1L
+    private var trustedPromptShowing = false
+    private var manualLogoutPending = false
+    private var networkCallbackRegistered = false
     private val uiHandler = Handler(Looper.getMainLooper())
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            runOnUiThread {
+                val path = Uri.parse(webView.url ?: "").path
+                if ((TrustedDeviceManager.hasTrustedDevice(this@MainActivity) || TrustedDeviceManager.hasPendingRevocation(this@MainActivity)) &&
+                    (connectionPanel.visibility == View.VISIBLE || path == "/admin/login")
+                ) {
+                    TrustedDeviceManager.restoreSession(this@MainActivity) { restored ->
+                        if (restored) webView.loadUrl(posStartUrl(intent))
+                    }
+                }
+            }
+        }
+    }
+    private val trustedSessionRefresh = object : Runnable {
+        override fun run() {
+            if (isFinishing || !TrustedDeviceManager.hasTrustedDevice(this@MainActivity)) return
+            TrustedDeviceManager.restoreSession(this@MainActivity) { restored ->
+                if (restored && Uri.parse(webView.url ?: "").path == "/admin/login") webView.loadUrl(BuildConfig.POS_URL)
+            }
+            uiHandler.postDelayed(this, 6 * 60 * 60 * 1000L)
+        }
+    }
     private val printer by lazy { AndroidSystemPrinterGateway(this) }
     private val saleScreenPoll = object : Runnable {
         override fun run() {
@@ -140,11 +168,12 @@ class MainActivity : Activity() {
         configureWebView()
         requestNotificationPermissionIfNeeded()
         if (savedInstanceState == null) {
-            webView.loadUrl(posStartUrl(intent))
+            loadPosWithTrustedSession(posStartUrl(intent))
         } else {
             webView.restoreState(savedInstanceState)
         }
         PosUpdateManager.handleInstallRequest(this, intent)
+        if (intent.getBooleanExtra("confirm_trusted_logout", false)) showTrustedLogoutConfirmation()
     }
 
     private fun buildScreen() {
@@ -285,8 +314,17 @@ class MainActivity : Activity() {
                 loading.visibility = View.GONE
                 connectionPanel.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                if (manualLogoutPending && Uri.parse(url ?: "").path == "/admin/login") {
+                    manualLogoutPending = false
+                    CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
+                }
                 uiHandler.removeCallbacks(saleScreenPoll)
                 uiHandler.post(saleScreenPoll)
+                maybeOfferTrustedDevice(url)
+                if (Uri.parse(url ?: "").path == "/admin/pos/mobile") {
+                    val cookie = CookieManager.getInstance().getCookie(BuildConfig.POS_URL).orEmpty()
+                    if (cookie.isNotBlank()) OrderAlertReceiver.startMonitoring(this@MainActivity, cookie)
+                }
             }
 
             override fun onReceivedError(
@@ -294,7 +332,13 @@ class MainActivity : Activity() {
                 request: WebResourceRequest?,
                 error: WebResourceError?,
             ) {
-                if (request?.isForMainFrame == true) showConnectionError()
+                if (request?.isForMainFrame == true) {
+                    if (manualLogoutPending) {
+                        CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
+                        manualLogoutPending = false
+                    }
+                    showConnectionError()
+                }
             }
 
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
@@ -314,6 +358,12 @@ class MainActivity : Activity() {
     }
 
     private fun routeUrl(uri: Uri): Boolean {
+        if (isTrustedPosUrl(uri) && uri.path == "/admin/logout") {
+            manualLogoutPending = true
+            TrustedDeviceManager.revoke(this)
+            OrderAlertReceiver.stopMonitoring(this)
+            return false
+        }
         if (isTrustedPosUrl(uri)) return false
         if (uri.scheme.equals("intent", ignoreCase = true)) return launchIntentUrl(uri.toString())
         if (uri.scheme.equals("tel", ignoreCase = true) ||
@@ -677,6 +727,10 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (PosUpdateManager.handleInstallRequest(this, intent)) return
+        if (intent.getBooleanExtra("confirm_trusted_logout", false)) {
+            showTrustedLogoutConfirmation()
+            return
+        }
         OrderAlertReceiver.acknowledge(this, intent.getStringExtra("attention_key"))
         if (intent.getBooleanExtra("show_orders", false) || intent.getBooleanExtra("show_agenda_quotes", false) || intent.getBooleanExtra("show_reminders", false)) {
             webView.loadUrl(posStartUrl(intent))
@@ -714,6 +768,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         uiHandler.removeCallbacks(saleScreenPoll)
+        uiHandler.removeCallbacks(trustedSessionRefresh)
+        if (networkCallbackRegistered) {
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
         webView.onPause()
         super.onPause()
     }
@@ -722,9 +781,24 @@ class MainActivity : Activity() {
         super.onResume()
         webView.onResume()
         PosUpdateManager.scheduleDaily(this)
-        OrderAlertReceiver.startMonitoring(this, CookieManager.getInstance().getCookie(BuildConfig.POS_URL).orEmpty())
         AgendaReminderReceiver.rescheduleSaved(this)
+        if (TrustedDeviceManager.hasTrustedDevice(this) || TrustedDeviceManager.hasPendingRevocation(this)) {
+            TrustedDeviceManager.restoreSession(this) { restored ->
+                if (restored) {
+                    OrderAlertReceiver.startMonitoring(this, CookieManager.getInstance().getCookie(BuildConfig.POS_URL).orEmpty())
+                    if (Uri.parse(webView.url ?: "").path == "/admin/login") webView.loadUrl(BuildConfig.POS_URL)
+                }
+            }
+            if (TrustedDeviceManager.hasTrustedDevice(this)) {
+                uiHandler.removeCallbacks(trustedSessionRefresh)
+                uiHandler.postDelayed(trustedSessionRefresh, 6 * 60 * 60 * 1000L)
+            }
+        }
         if (webView.url != null) uiHandler.post(saleScreenPoll)
+        if (!networkCallbackRegistered) {
+            runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback) }
+                .onSuccess { networkCallbackRegistered = true }
+        }
     }
 
     override fun onDestroy() {
@@ -740,6 +814,50 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun loadPosWithTrustedSession(targetUrl: String) {
+        if (!TrustedDeviceManager.hasTrustedDevice(this)) {
+            webView.loadUrl(targetUrl)
+            return
+        }
+        TrustedDeviceManager.restoreSession(this) { webView.loadUrl(targetUrl) }
+    }
+
+    private fun maybeOfferTrustedDevice(rawUrl: String?) {
+        val uri = rawUrl?.let(Uri::parse) ?: return
+        if (!isTrustedPosUrl(uri) || uri.path != "/admin/pos/mobile" ||
+            TrustedDeviceManager.hasTrustedDevice(this) || trustedPromptShowing || isFinishing
+        ) return
+        val cookie = CookieManager.getInstance().getCookie(BuildConfig.POS_URL).orEmpty()
+        if (cookie.isBlank()) return
+        trustedPromptShowing = true
+        AlertDialog.Builder(this)
+            .setTitle("Confiar en este dispositivo")
+            .setMessage("Sucrée POS podrá mantener la sesión y revisar pedidos cuando vuelva internet. La confianza se guarda sólo en este dispositivo y se revoca al cerrar sesión desde la app.")
+            .setNegativeButton("Ahora no", null)
+            .setPositiveButton("Confiar") { _, _ ->
+                TrustedDeviceManager.enroll(this, cookie, TrustedDeviceManager.deviceLabel()) { success, message ->
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    if (success) OrderAlertReceiver.startMonitoring(this, CookieManager.getInstance().getCookie(BuildConfig.POS_URL).orEmpty())
+                }
+            }
+            .setOnDismissListener { trustedPromptShowing = false }
+            .show()
+    }
+
+    private fun showTrustedLogoutConfirmation() {
+        AlertDialog.Builder(this)
+            .setTitle("Cerrar sesión en este dispositivo")
+            .setMessage("Se revocará la confianza de este equipo y se detendrán las notificaciones de Sucrée POS. Para volver a entrar tendrás que iniciar sesión otra vez.")
+            .setNegativeButton("Mantener sesión", null)
+            .setPositiveButton("Cerrar sesión") { _, _ ->
+                manualLogoutPending = true
+                TrustedDeviceManager.revoke(this)
+                OrderAlertReceiver.stopMonitoring(this)
+                webView.loadUrl("https://pasteleriasucree.cl/admin/logout")
+            }
+            .show()
+    }
 
     private fun isTrustedUploadPage(rawUrl: String?): Boolean {
         val uri = rawUrl?.let(Uri::parse) ?: return false

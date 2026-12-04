@@ -28,19 +28,19 @@ class PosCakesAgendaTests(unittest.TestCase):
         self.assertIn(b'data-src="/admin/redes?pos_embed=1"', response.data)
         self.assertIn(b"frame.dataset.loaded!=='1'", response.data)
 
-    def test_updated_pos_apk_is_available_as_version_1419(self):
+    def test_updated_pos_apk_is_available_as_version_1420(self):
         page = self.client.get('/descargar-pos-android')
         self.assertEqual(page.status_code, 200)
-        self.assertIn('1.4.19', page.get_data(as_text=True))
-        self.assertIn('name="sucree-pos-version" content="1.4.19"', page.get_data(as_text=True))
-        self.assertIn('name="sucree-pos-apk" content="/downloader/apk/SucreePOS-Android-1.4.19-debug.apk"', page.get_data(as_text=True))
+        self.assertIn('1.4.20', page.get_data(as_text=True))
+        self.assertIn('name="sucree-pos-version" content="1.4.20"', page.get_data(as_text=True))
+        self.assertIn('name="sucree-pos-apk" content="/downloader/apk/SucreePOS-Android-1.4.20-debug.apk"', page.get_data(as_text=True))
         apk = self.client.get('/descargas/SucreePOS-Android-prueba.apk')
         self.assertEqual(apk.status_code, 200)
-        self.assertEqual(apk.headers.get('X-POS-APK-Version'), '1.4.19')
+        self.assertEqual(apk.headers.get('X-POS-APK-Version'), '1.4.20')
         self.assertTrue(apk.data.startswith(b'PK'))
         apk.close()
         apk.close()
-        apk = self.client.get('/downloader/apk/SucreePOS-Android-1.4.19-debug.apk')
+        apk = self.client.get('/downloader/apk/SucreePOS-Android-1.4.20-debug.apk')
         self.assertEqual(apk.status_code, 200)
         self.assertEqual(apk.mimetype, 'application/vnd.android.package-archive')
         self.assertTrue(apk.data.startswith(b'PK'))
@@ -462,6 +462,11 @@ class PosCakesAgendaTests(unittest.TestCase):
         self.assertIn('connectedCustomers = prefs.getInt(STORE_CONNECTED_KEY, 0)', native)
         service = (root / 'android_pos' / 'app' / 'src' / 'main' / 'java' / 'cl' / 'sucree' / 'pos' / 'PosMonitoringService.kt').read_text(encoding='utf-8')
         self.assertIn('Notification.FLAG_NO_CLEAR', service)
+        self.assertIn('Cerrar sesión', service)
+        trusted = (root / 'android_pos' / 'app' / 'src' / 'main' / 'java' / 'cl' / 'sucree' / 'pos' / 'TrustedDeviceManager.kt').read_text(encoding='utf-8')
+        self.assertIn('AndroidKeyStore', trusted)
+        self.assertIn('/api/pos/trusted-device/session', trusted)
+        self.assertIn('manualLogoutPending', (root / 'android_pos' / 'app' / 'src' / 'main' / 'java' / 'cl' / 'sucree' / 'pos' / 'MainActivity.kt').read_text(encoding='utf-8'))
         self.assertIn('pos_attention_alerts_v3', native)
         self.assertIn('Solicitudes nuevas sin confirmar: $quotes', service)
         self.assertIn('Tienda: $storeConnected cliente(s) conectado(s)', service)
@@ -521,6 +526,55 @@ class PosCakesAgendaTests(unittest.TestCase):
         self.assertEqual(len(eventos), 2)
         self.assertEqual({event['estado'] for event in eventos}, {'pendiente', 'borrador'})
         self.assertNotIn('OPA-TI-CONFIRMED', {event['codigo_operacion'] for event in eventos})
+
+    def test_trusted_pos_device_restores_session_and_can_be_revoked(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = os.path.join(temp_dir, 'trusted-pos.sqlite')
+            initial = sqlite3.connect(db_path)
+            initial.row_factory = sqlite3.Row
+            initial.execute('CREATE TABLE admin_users(id INTEGER PRIMARY KEY, activo INTEGER DEFAULT 1)')
+            initial.execute('INSERT INTO admin_users(id, activo) VALUES(7, 1)')
+            initial.execute('''CREATE TABLE agenda_eventos (
+                id INTEGER PRIMARY KEY, tipo TEXT, fecha TEXT, cliente TEXT, motivo TEXT,
+                estado TEXT, codigo_operacion TEXT, creado TEXT, ingredientes TEXT
+            )''')
+            initial.commit()
+            initial.close()
+
+            def open_db():
+                conn = sqlite3.connect(db_path)
+                conn.row_factory = sqlite3.Row
+                return conn
+
+            with patch.object(app_module, 'get_db', side_effect=open_db):
+                with self.client.session_transaction() as session:
+                    session[app_module._ADMIN_SESSION_KEY] = True
+                    session[app_module._ADMIN_USER_ID_SESSION_KEY] = 7
+                    session[app_module._ADMIN_USER_NAME_SESSION_KEY] = 'admin-test'
+                registered = self.client.post('/api/pos/trusted-device/register', json={
+                    'device_id': 'test-device-00000001', 'device_name': 'POS pruebas',
+                })
+                self.assertEqual(registered.status_code, 200)
+                token = registered.get_json()['device_token']
+                check_db = sqlite3.connect(db_path)
+                token_hash = check_db.execute('SELECT token_hash FROM pos_trusted_devices').fetchone()[0]
+                check_db.close()
+                self.assertNotEqual(token, token_hash)
+
+                device_client = app_module.app.test_client()
+                restored = device_client.post(
+                    '/api/pos/trusted-device/session',
+                    json={}, headers={'Authorization': f'Bearer {token}'},
+                )
+                self.assertEqual(restored.status_code, 200)
+                self.assertTrue(restored.get_json()['success'])
+                monitoring = device_client.get('/api/pos/monitor/agenda', headers={'Authorization': f'Bearer {token}'})
+                self.assertEqual(monitoring.status_code, 200)
+
+                revoked = device_client.post('/api/pos/trusted-device/revoke', json={}, headers={'Authorization': f'Bearer {token}'})
+                self.assertEqual(revoked.status_code, 200)
+                denied = app_module.app.test_client().post('/api/pos/trusted-device/session', json={}, headers={'Authorization': f'Bearer {token}'})
+                self.assertEqual(denied.status_code, 401)
 
 
 if __name__ == '__main__':

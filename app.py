@@ -187,6 +187,61 @@ def _admin_find_user(username, conn=None):
             conn.close()
 
 
+def _ensure_pos_trusted_devices(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS pos_trusted_devices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            token_hash TEXT NOT NULL UNIQUE,
+            device_id TEXT NOT NULL,
+            device_name TEXT NOT NULL DEFAULT '',
+            admin_user_id INTEGER NOT NULL DEFAULT 0,
+            admin_username TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen_at TEXT,
+            revoked_at TEXT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pos_trusted_devices_user ON pos_trusted_devices(admin_user_id, revoked_at)")
+
+
+def _pos_bearer_token():
+    value = str(request.headers.get("Authorization") or "").strip()
+    if value.lower().startswith("bearer "):
+        return value[7:].strip()
+    data = request.get_json(silent=True) or {}
+    return str(data.get("device_token") or "").strip()
+
+
+def _pos_trusted_device_record(token):
+    token = str(token or "").strip()
+    if len(token) < 40 or len(token) > 180:
+        return None
+    conn = None
+    try:
+        conn = get_db()
+        _ensure_pos_trusted_devices(conn)
+        conn.commit()
+        row = conn.execute(
+            """SELECT d.*, u.id AS joined_user_id, COALESCE(u.activo, 1) AS user_active
+               FROM pos_trusted_devices d
+               LEFT JOIN admin_users u ON u.id=d.admin_user_id
+               WHERE d.token_hash=? AND d.revoked_at IS NULL LIMIT 1""",
+            (hashlib.sha256(token.encode("utf-8")).hexdigest(),),
+        ).fetchone()
+        if not row or int(row["user_active"] or 0) != 1 or (int(row["admin_user_id"] or 0) > 0 and row["joined_user_id"] is None):
+            return None
+        return dict(row)
+    except Exception:
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def _pos_admin_or_trusted_device():
+    return bool(session.get(_ADMIN_SESSION_KEY)) or bool(_pos_trusted_device_record(_pos_bearer_token()))
+
+
 def _admin_audit_login(username, success, reason="", ip_addr=None):
     try:
         conn = get_db()
@@ -232,7 +287,7 @@ def _ruta_es_publica(path):
         return False
     if ruta.startswith("/static/"):
         return True
-    if ruta in {"/tienda", "/tienda/", "/tienda/agendar", "/tienda/agendar-beta", "/tienda/agendapedidos", "/tienda/tortas-listas", "/tienda/cocteleria", "/tienda/presencial", "/tienda/presencial/", "/asistente-sucree", "/valoracion", "/redes", "/privacidad", "/privacidad/politica", "/privacidad/preferencias", "/privacidad/derechos", "/privacidad/seguimiento", "/api/privacidad/preferencias", "/api/privacidad/solicitudes", "/api/privacidad/solicitudes/consultar", "/api/redes/view", "/api/redes/promo/register", "/api/redes/promo/pending", "/admin/login", "/admin/logout", "/descargar-pos-android", "/descargas/SucreePOS-Android-prueba.apk", "/downloader/apk", "/downloader/apk/", "/favicon.ico"}:
+    if ruta in {"/tienda", "/tienda/", "/tienda/agendar", "/tienda/agendar-beta", "/tienda/agendapedidos", "/tienda/tortas-listas", "/tienda/cocteleria", "/tienda/presencial", "/tienda/presencial/", "/asistente-sucree", "/valoracion", "/redes", "/privacidad", "/privacidad/politica", "/privacidad/preferencias", "/privacidad/derechos", "/privacidad/seguimiento", "/api/privacidad/preferencias", "/api/privacidad/solicitudes", "/api/privacidad/solicitudes/consultar", "/api/redes/view", "/api/redes/promo/register", "/api/redes/promo/pending", "/api/pos/trusted-device/session", "/api/pos/trusted-device/revoke", "/admin/login", "/admin/logout", "/descargar-pos-android", "/descargas/SucreePOS-Android-prueba.apk", "/downloader/apk", "/downloader/apk/", "/favicon.ico"}:
         return True
     if ruta.startswith("/redes/go/"):
         return True
@@ -295,6 +350,8 @@ def _proteger_area_admin():
     if _ruta_es_publica(path):
         return None
     if session.get(_ADMIN_SESSION_KEY):
+        return None
+    if path in {"/api/pos/monitor/agenda", "/api/tienda/admin/actividad", "/api/tienda/admin/pedidos-chat-activos"} and _pos_trusted_device_record(_pos_bearer_token()):
         return None
     if path == "/":
         return redirect(url_for("tienda_publica"))
@@ -1158,7 +1215,7 @@ def admin_logout():
     return redirect(url_for('admin_login'))
 
 
-POS_ANDROID_VERSION = '1.4.19'
+POS_ANDROID_VERSION = '1.4.20'
 POS_ANDROID_APK_FILENAME = f'SucreePOS-Android-{POS_ANDROID_VERSION}-debug.apk'
 
 
@@ -8744,7 +8801,7 @@ def api_dashboard_visitas_detalle_hoy():
 
 @app.route('/api/tienda/admin/actividad', methods=['GET'])
 def api_tienda_admin_actividad():
-    if not session.get(_ADMIN_SESSION_KEY):
+    if not _pos_admin_or_trusted_device():
         return jsonify({"success": False, "error": "No autorizado"}), 401
     conn = None
     try:
@@ -10977,7 +11034,7 @@ def api_tienda_admin_flow_reconciliar():
 
 @app.route('/api/tienda/admin/pedidos-chat-activos', methods=['GET'])
 def api_tienda_admin_pedidos_chat_activos():
-    if not session.get(_ADMIN_SESSION_KEY):
+    if not _pos_admin_or_trusted_device():
         return jsonify({"success": False, "error": "No autorizado"}), 401
     conn = None
     try:
@@ -25011,7 +25068,7 @@ def api_agenda_eventos():
 @app.route('/api/pos/monitor/agenda', methods=['GET'])
 def api_pos_monitor_agenda():
     """Small authenticated feed for pending public reservations in the POS app."""
-    if not session.get(_ADMIN_SESSION_KEY):
+    if not _pos_admin_or_trusted_device():
         return jsonify({"success": False, "error": "No autorizado"}), 401
     conn = None
     try:
@@ -25033,6 +25090,94 @@ def api_pos_monitor_agenda():
         return jsonify({"success": True, "eventos": [dict(row) for row in rows]})
     except Exception as e:
         return jsonify({"success": False, "eventos": [], "error": str(e)}), 500
+    finally:
+        if conn:
+            conn.close()
+
+
+@app.route('/api/pos/trusted-device/register', methods=['POST'])
+def api_pos_trusted_device_register():
+    if not session.get(_ADMIN_SESSION_KEY):
+        return jsonify({"success": False, "error": "Inicia sesión para confiar este dispositivo."}), 401
+    data = request.get_json(silent=True) or {}
+    device_id = str(data.get("device_id") or "").strip()
+    device_name = str(data.get("device_name") or "Sucrée POS Android").strip()[:80]
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{8,100}", device_id):
+        return jsonify({"success": False, "error": "Identificador de dispositivo no válido."}), 400
+    token = secrets.token_urlsafe(48)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    user_id = int(session.get(_ADMIN_USER_ID_SESSION_KEY) or 0)
+    username = str(session.get(_ADMIN_USER_NAME_SESSION_KEY) or "admin")[:80]
+    conn = None
+    try:
+        conn = get_db()
+        _ensure_pos_trusted_devices(conn)
+        conn.execute(
+            """UPDATE pos_trusted_devices SET revoked_at=CURRENT_TIMESTAMP
+               WHERE device_id=? AND revoked_at IS NULL""",
+            (device_id,),
+        )
+        conn.execute(
+            """INSERT INTO pos_trusted_devices
+               (token_hash,device_id,device_name,admin_user_id,admin_username,last_seen_at)
+               VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)""",
+            (token_hash, device_id, device_name, user_id, username),
+        )
+        conn.commit()
+        return jsonify({"success": True, "device_token": token, "device_name": device_name})
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        return jsonify({"success": False, "error": "No se pudo registrar el dispositivo de confianza."}), 500
+    finally:
+        if conn:
+            conn.close()
+
+
+@app.route('/api/pos/trusted-device/session', methods=['POST'])
+def api_pos_trusted_device_session():
+    token = _pos_bearer_token()
+    record = _pos_trusted_device_record(token)
+    if not record:
+        return jsonify({"success": False, "error": "Dispositivo no confiable o revocado."}), 401
+    conn = None
+    try:
+        conn = get_db()
+        conn.execute(
+            "UPDATE pos_trusted_devices SET last_seen_at=CURRENT_TIMESTAMP WHERE id=? AND revoked_at IS NULL",
+            (int(record["id"]),),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+    session.clear()
+    session.permanent = True
+    session[_ADMIN_SESSION_KEY] = True
+    session[_ADMIN_USER_ID_SESSION_KEY] = int(record.get("admin_user_id") or 0)
+    session[_ADMIN_USER_NAME_SESSION_KEY] = str(record.get("admin_username") or "admin")
+    return jsonify({"success": True, "device_name": record.get("device_name") or "Sucrée POS"})
+
+
+@app.route('/api/pos/trusted-device/revoke', methods=['POST'])
+def api_pos_trusted_device_revoke():
+    token = _pos_bearer_token()
+    if len(token) < 40 or len(token) > 180:
+        return jsonify({"success": False, "error": "Token no válido."}), 400
+    conn = None
+    try:
+        conn = get_db()
+        _ensure_pos_trusted_devices(conn)
+        cursor = conn.execute(
+            "UPDATE pos_trusted_devices SET revoked_at=COALESCE(revoked_at,CURRENT_TIMESTAMP) WHERE token_hash=?",
+            (hashlib.sha256(token.encode("utf-8")).hexdigest(),),
+        )
+        conn.commit()
+        return jsonify({"success": True, "revoked": cursor.rowcount > 0})
+    except Exception:
+        if conn:
+            conn.rollback()
+        return jsonify({"success": False, "error": "No se pudo revocar el dispositivo."}), 500
     finally:
         if conn:
             conn.close()

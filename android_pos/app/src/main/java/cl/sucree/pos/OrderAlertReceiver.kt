@@ -41,7 +41,7 @@ class OrderAlertReceiver : BroadcastReceiver() {
         when (intent?.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
                 val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                if (prefs.getBoolean(MONITOR_KEY, false)) schedulePoll(context, 5_000L)
+                if (prefs.getBoolean(MONITOR_KEY, false)) startMonitoring(context, prefs.getString(COOKIE_KEY, "").orEmpty())
                 repeatSavedAlerts(context)
             }
             ACTION_POLL -> pollInBackground(context, this)
@@ -108,6 +108,15 @@ class OrderAlertReceiver : BroadcastReceiver() {
                     }
                 }
             }
+        }
+
+        fun stopMonitoring(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(MONITOR_KEY, false)
+                .remove(COOKIE_KEY)
+                .apply()
+            runCatching { context.stopService(Intent(context, PosMonitoringService::class.java)) }
+            runCatching { context.getSystemService(NotificationManager::class.java).cancel(1407) }
         }
 
         fun notifyNew(context: Context, type: String, id: String, title: String, body: String) {
@@ -177,17 +186,20 @@ class OrderAlertReceiver : BroadcastReceiver() {
         }
 
         fun refreshStatus(context: Context): PosMonitoringStatus {
+            TrustedDeviceManager.refreshSessionIfNeeded(context)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val cookie = prefs.getString(COOKIE_KEY, null)?.takeIf { it.isNotBlank() }
+            val trustedToken = TrustedDeviceManager.authorizationToken(context)
             if (!pollInProgress.compareAndSet(false, true)) return readMonitoringStatus(context)
             try {
-                val ordersFuture: Future<JSONArray?>? = cookie?.let {
-                    pollExecutor.submit<JSONArray?> { fetchEndpoint("/api/tienda/admin/pedidos-chat-activos", it, "pedidos") }
-                }
-                val agendaFuture = pollExecutor.submit<JSONArray?> { fetchEndpoint("/api/pos/monitor/agenda", cookie, "eventos") }
-                val activityFuture: Future<JSONObject?>? = cookie?.let {
-                    pollExecutor.submit<JSONObject?> { fetchActivityEndpoint(it) }
-                }
+                val hasAuth = cookie != null || trustedToken != null
+                val ordersFuture: Future<JSONArray?>? = if (hasAuth) {
+                    pollExecutor.submit<JSONArray?> { fetchEndpoint("/api/tienda/admin/pedidos-chat-activos", cookie, "pedidos", trustedToken) }
+                } else null
+                val agendaFuture = pollExecutor.submit<JSONArray?> { fetchEndpoint("/api/pos/monitor/agenda", cookie, "eventos", trustedToken) }
+                val activityFuture: Future<JSONObject?>? = if (hasAuth) {
+                    pollExecutor.submit<JSONObject?> { fetchActivityEndpoint(cookie, trustedToken) }
+                } else null
                 val orders = ordersFuture?.let { runCatching { it.get(10, TimeUnit.SECONDS) }.getOrNull() }
                 val agenda = runCatching { agendaFuture.get(10, TimeUnit.SECONDS) }.getOrNull()
                 val activity = activityFuture?.let { runCatching { it.get(10, TimeUnit.SECONDS) }.getOrNull() }
@@ -239,13 +251,14 @@ class OrderAlertReceiver : BroadcastReceiver() {
             )
         }
 
-        private fun fetchActivityEndpoint(cookie: String): JSONObject? {
+        private fun fetchActivityEndpoint(cookie: String?, trustedToken: String?): JSONObject? {
             val connection = (URL("https://pasteleriasucree.cl/api/tienda/admin/actividad").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 2_000
                 readTimeout = 8_000
                 useCaches = false
-                setRequestProperty("Cookie", cookie)
+                cookie?.let { setRequestProperty("Cookie", it) }
+                trustedToken?.let { setRequestProperty("Authorization", "Bearer $it") }
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "SucreePOS-Android")
@@ -327,13 +340,14 @@ class OrderAlertReceiver : BroadcastReceiver() {
             manager.notify(notificationKey.hashCode(), notification)
         }
 
-        private fun fetchEndpoint(path: String, cookie: String?, key: String): JSONArray? {
+        private fun fetchEndpoint(path: String, cookie: String?, key: String, trustedToken: String?): JSONArray? {
             val connection = (URL("https://pasteleriasucree.cl$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 2_000
                 readTimeout = 8_000
                 useCaches = false
                 if (cookie != null) setRequestProperty("Cookie", cookie)
+                trustedToken?.let { setRequestProperty("Authorization", "Bearer $it") }
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "SucreePOS-Android")
