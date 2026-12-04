@@ -1,5 +1,6 @@
 import unittest
 import os
+import json
 import sqlite3
 import tempfile
 from datetime import datetime, timedelta
@@ -27,19 +28,19 @@ class PosCakesAgendaTests(unittest.TestCase):
         self.assertIn(b'data-src="/admin/redes?pos_embed=1"', response.data)
         self.assertIn(b"frame.dataset.loaded!=='1'", response.data)
 
-    def test_updated_pos_apk_is_available_as_version_1418(self):
+    def test_updated_pos_apk_is_available_as_version_1419(self):
         page = self.client.get('/descargar-pos-android')
         self.assertEqual(page.status_code, 200)
-        self.assertIn('1.4.18', page.get_data(as_text=True))
-        self.assertIn('name="sucree-pos-version" content="1.4.18"', page.get_data(as_text=True))
-        self.assertIn('name="sucree-pos-apk" content="/downloader/apk/SucreePOS-Android-1.4.18-debug.apk"', page.get_data(as_text=True))
+        self.assertIn('1.4.19', page.get_data(as_text=True))
+        self.assertIn('name="sucree-pos-version" content="1.4.19"', page.get_data(as_text=True))
+        self.assertIn('name="sucree-pos-apk" content="/downloader/apk/SucreePOS-Android-1.4.19-debug.apk"', page.get_data(as_text=True))
         apk = self.client.get('/descargas/SucreePOS-Android-prueba.apk')
         self.assertEqual(apk.status_code, 200)
-        self.assertEqual(apk.headers.get('X-POS-APK-Version'), '1.4.18')
+        self.assertEqual(apk.headers.get('X-POS-APK-Version'), '1.4.19')
         self.assertTrue(apk.data.startswith(b'PK'))
         apk.close()
         apk.close()
-        apk = self.client.get('/downloader/apk/SucreePOS-Android-1.4.18-debug.apk')
+        apk = self.client.get('/downloader/apk/SucreePOS-Android-1.4.19-debug.apk')
         self.assertEqual(apk.status_code, 200)
         self.assertEqual(apk.mimetype, 'application/vnd.android.package-archive')
         self.assertTrue(apk.data.startswith(b'PK'))
@@ -190,6 +191,54 @@ class PosCakesAgendaTests(unittest.TestCase):
             self.assertIn('attachment;', response.headers.get('Content-Disposition', ''))
             self.assertTrue(response.data.startswith(b'%PDF-'))
             response.close()
+
+    def test_agenda_event_feed_includes_ready_cake_snapshot_without_catalog_remapping(self):
+        import ready_cakes
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = os.path.join(temp_dir, 'ready-cakes.sqlite')
+            conn = sqlite3.connect(db_path)
+            ready_cakes.ensure_ready_cakes_schema(conn)
+            snapshot = {
+                'kind': 'READY_CAKE', 'model_id': 41, 'size_id': 82,
+                'model': 'Minitorta Cuatro Leches', 'size': 'Minitorta',
+                'servings': '8 personas', 'unit_price_clp': 12345,
+                'photo': '/static/ready-cakes/cuatro-leches.jpg', 'message': 'Feliz día',
+            }
+            conn.execute(
+                'INSERT INTO tienda_tortas_listas_reservas(request_key,event_id,model_id,size_id,snapshot_json) VALUES(?,?,?,?,?)',
+                ('test-ready-cake', 812, 41, 82, json.dumps(snapshot)),
+            )
+            conn.commit()
+            conn.close()
+
+            event = {'id': 812, 'tipo': 'torta', 'titulo': 'Torta lista - Minitorta Cuatro Leches', 'total': 12345}
+            def open_db():
+                db = sqlite3.connect(db_path)
+                db.row_factory = sqlite3.Row
+                return db
+
+            with patch.object(database, 'obtener_eventos_agenda', return_value=[event]), \
+                 patch.object(app_module, 'get_db', side_effect=open_db):
+                response = self.client.get('/api/agenda/eventos')
+
+            self.assertEqual(response.status_code, 200)
+            saved = response.get_json()['eventos'][0]
+            self.assertEqual(saved['torta_lista'], snapshot)
+            self.assertEqual(saved['total'], 12345)
+
+    def test_agenda_editor_keeps_ready_cakes_out_of_the_traditional_builder_and_downloads_real_pdf(self):
+        template = (Path(__file__).resolve().parents[1] / 'templates' / 'agenda.html').read_text(encoding='utf-8')
+        self.assertIn("evento.torta_lista && evento.torta_lista.kind === 'READY_CAKE'", template)
+        self.assertIn('if (esTorta && !esTortaLista)', template)
+        self.assertIn("readyCake.model || 'Torta lista'", template)
+        self.assertIn("contentType.includes('application/pdf')", template)
+        self.assertIn('agenda-pdf-progress', template)
+
+        native = (Path(__file__).resolve().parents[1] / 'android_pos' / 'app' / 'src' / 'main' / 'java' / 'cl' / 'sucree' / 'pos' / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('mostrarProgresoPdfAgenda()', native)
+        self.assertIn('agendaPdfPoll', native)
+        self.assertIn('String(header, Charsets.US_ASCII) == "%PDF-"', native)
 
     def test_agenda_pdf_download_uses_android_bridge_instead_of_popup(self):
         template = (Path(__file__).resolve().parents[1] / 'templates' / 'agenda.html').read_text(encoding='utf-8')

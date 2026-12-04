@@ -1158,7 +1158,7 @@ def admin_logout():
     return redirect(url_for('admin_login'))
 
 
-POS_ANDROID_VERSION = '1.4.18'
+POS_ANDROID_VERSION = '1.4.19'
 POS_ANDROID_APK_FILENAME = f'SucreePOS-Android-{POS_ANDROID_VERSION}-debug.apk'
 
 
@@ -24963,6 +24963,26 @@ def api_agenda_eventos():
     try:
         from database import obtener_eventos_agenda
         eventos = obtener_eventos_agenda()
+        conn = get_db()
+        try:
+            ensure_ready_cakes_schema(conn)
+            snapshots = conn.execute(
+                "SELECT event_id, snapshot_json FROM tienda_tortas_listas_reservas"
+            ).fetchall()
+            by_event = {}
+            for row in snapshots:
+                try:
+                    snapshot = json.loads(row["snapshot_json"] or "{}")
+                except (TypeError, ValueError):
+                    snapshot = {}
+                if snapshot.get("kind") == "READY_CAKE":
+                    by_event[int(row["event_id"])] = snapshot
+            for evento in eventos:
+                snapshot = by_event.get(int(evento.get("id") or 0))
+                if snapshot:
+                    evento["torta_lista"] = snapshot
+        finally:
+            conn.close()
         return jsonify({'success': True, 'eventos': eventos})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500

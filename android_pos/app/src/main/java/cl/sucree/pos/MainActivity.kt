@@ -2,6 +2,7 @@ package cl.sucree.pos
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -55,6 +56,9 @@ class MainActivity : Activity() {
     private lateinit var printButton: Button
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var notificationPermissionRequestPending = false
+    private var agendaPdfDialog: AlertDialog? = null
+    private var agendaPdfProgress: ProgressBar? = null
+    private var agendaPdfDownloadId = -1L
     private val uiHandler = Handler(Looper.getMainLooper())
     private val printer by lazy { AndroidSystemPrinterGateway(this) }
     private val saleScreenPoll = object : Runnable {
@@ -66,6 +70,57 @@ class MainActivity : Activity() {
                 printButton.visibility = if (result == "true") View.VISIBLE else View.GONE
                 uiHandler.postDelayed(this, 900)
             }
+        }
+    }
+    private val agendaPdfPoll = object : Runnable {
+        override fun run() {
+            val id = agendaPdfDownloadId
+            if (id <= 0L || isFinishing) return
+            try {
+                val manager = getSystemService(DownloadManager::class.java)
+                val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+                cursor?.use {
+                    if (!it.moveToFirst()) return@use
+                    val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                        val uri = manager.getUriForDownloadedFile(id)
+                        val validPdf = uri?.let { fileUri ->
+                            contentResolver.openInputStream(fileUri)?.use { stream ->
+                                val header = ByteArray(5)
+                                stream.read(header) == header.size && String(header, Charsets.US_ASCII) == "%PDF-"
+                            }
+                        } == true
+                        cerrarProgresoPdfAgenda()
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (validPdf) "PDF listo. Revisa Descargas." else "La respuesta del servidor no es un PDF. Vuelve a iniciar sesión e inténtalo otra vez.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        return
+                    }
+                    if (status == DownloadManager.STATUS_FAILED) {
+                        val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        cerrarProgresoPdfAgenda()
+                        Toast.makeText(this@MainActivity, "No se pudo descargar el PDF (código $reason).", Toast.LENGTH_LONG).show()
+                        return
+                    }
+                    val soFar = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    agendaPdfProgress?.let { progress ->
+                        if (total > 0L) {
+                            progress.isIndeterminate = false
+                            progress.progress = ((soFar * 100L) / total).toInt().coerceIn(0, 100)
+                        } else {
+                            progress.isIndeterminate = true
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                cerrarProgresoPdfAgenda()
+                Toast.makeText(this@MainActivity, "No se pudo revisar la descarga del PDF.", Toast.LENGTH_LONG).show()
+                return
+            }
+            uiHandler.postDelayed(this, 400)
         }
     }
 
@@ -518,6 +573,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 try {
+                    mostrarProgresoPdfAgenda()
                     val uri = Uri.parse("https://pasteleriasucree.cl/api/agenda/evento/$safeId/pdf?download=1")
                     val request = DownloadManager.Request(uri)
                         .setMimeType("application/pdf")
@@ -529,9 +585,11 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().getCookie(uri.toString())?.let { request.addRequestHeader("Cookie", it) }
                     request.addRequestHeader("User-Agent", WebSettings.getDefaultUserAgent(this@MainActivity))
                     val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                    manager.enqueue(request)
-                    Toast.makeText(this@MainActivity, "Descarga iniciada. Revisa las notificaciones o Descargas.", Toast.LENGTH_LONG).show()
+                    agendaPdfDownloadId = manager.enqueue(request)
+                    uiHandler.removeCallbacks(agendaPdfPoll)
+                    uiHandler.post(agendaPdfPoll)
                 } catch (_: Exception) {
+                    cerrarProgresoPdfAgenda()
                     Toast.makeText(this@MainActivity, "No se pudo iniciar la descarga del PDF.", Toast.LENGTH_LONG).show()
                 }
             }
@@ -579,6 +637,40 @@ class MainActivity : Activity() {
         fun onNewOrder(orderId: String, customerName: String) {
             runOnUiThread { showNewOrderNotification(orderId.take(30), customerName.take(100)) }
         }
+    }
+
+    private fun mostrarProgresoPdfAgenda() {
+        cerrarProgresoPdfAgenda()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(8))
+            addView(TextView(this@MainActivity).apply {
+                text = "Generando y descargando cotizacion. No cierres Sucree POS."
+                textSize = 15f
+                setTextColor(Color.rgb(75, 53, 39))
+            })
+            agendaPdfProgress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                isIndeterminate = true
+                progressTintList = ColorStateList.valueOf(Color.rgb(233, 105, 11))
+                indeterminateTintList = ColorStateList.valueOf(Color.rgb(233, 105, 11))
+            }
+            addView(agendaPdfProgress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(18) })
+        }
+        agendaPdfDialog = AlertDialog.Builder(this)
+            .setTitle("Preparando cotizacion PDF")
+            .setView(content)
+            .setCancelable(false)
+            .create()
+        agendaPdfDialog?.show()
+    }
+
+    private fun cerrarProgresoPdfAgenda() {
+        uiHandler.removeCallbacks(agendaPdfPoll)
+        agendaPdfDownloadId = -1L
+        agendaPdfDialog?.dismiss()
+        agendaPdfDialog = null
+        agendaPdfProgress = null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -639,6 +731,8 @@ class MainActivity : Activity() {
         fileChooserCallback?.onReceiveValue(null)
         fileChooserCallback = null
         uiHandler.removeCallbacksAndMessages(null)
+        agendaPdfDialog?.dismiss()
+        agendaPdfDialog = null
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.destroy()
