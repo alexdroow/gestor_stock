@@ -12190,11 +12190,18 @@ def api_tienda_agenda_reservar():
             previous = cursor.execute("SELECT event_id FROM tienda_tortas_listas_reservas WHERE request_key=? LIMIT 1", (ready_request_key,)).fetchone()
             if previous:
                 event_id = int(previous[0] or 0)
-                existing = cursor.execute("SELECT fecha,hora_inicio,cliente,telefono,codigo_pedido FROM agenda_eventos WHERE id=?", (event_id,)).fetchone()
-                conn.commit()
+                existing_row = cursor.execute("SELECT * FROM agenda_eventos WHERE id=?", (event_id,)).fetchone()
+                existing = dict(existing_row) if existing_row else None
                 if existing:
-                    total = int(ready_cake_snapshot["unit_price_clp"])
-                    return jsonify({"success": True, "idempotent": True, "reserva": {"id": event_id, "fecha": existing["fecha"], "hora_inicio": existing["hora_inicio"], "cliente": existing["cliente"], "telefono": existing["telefono"], "codigo_pedido": existing["codigo_pedido"], "torta_lista": ready_cake_snapshot, "total_estimado": total}})
+                    from database import _sincronizar_total_evento_torta_lista_snapshot
+                    _sincronizar_total_evento_torta_lista_snapshot(existing, cursor)
+                    saved_snapshot = existing.get("torta_lista") or {}
+                    # Idempotent retries must replay the saved quote, never data from
+                    # the newer request body that happened to reuse the same key.
+                    total = int(round(float(existing.get("total") or 0)))
+                    conn.commit()
+                    return jsonify({"success": True, "idempotent": True, "reserva": {"id": event_id, "fecha": existing["fecha"], "hora_inicio": existing["hora_inicio"], "cliente": existing["cliente"], "telefono": existing["telefono"], "codigo_pedido": existing.get("codigo_pedido"), "torta_lista": saved_snapshot, "subtotal_estimado": saved_snapshot.get("subtotal_clp", saved_snapshot.get("unit_price_clp", total)), "descuento_cupon": saved_snapshot.get("discount_clp", 0), "despacho_estimado": saved_snapshot.get("shipping_clp", 0), "total_estimado": total}})
+                conn.commit()
         if cocteleria_snapshot and ready_request_key:
             previous = cursor.execute("SELECT event_id FROM tienda_cocteleria_reservas WHERE request_key=? LIMIT 1", (ready_request_key,)).fetchone()
             if previous:
@@ -12348,6 +12355,13 @@ def api_tienda_agenda_reservar():
                     ingredientes = f"{ingredientes}\n{str(shipping_quote.get('warning') or '')}"
         despacho_estimado_txt = float(shipping_quote.get("shipping_fee") or 0) if (shipping_quote and bool(shipping_quote.get("inside_maipu"))) else 0.0
         total_estimado_txt = max(0.0, float(subtotal_estimado) - float(descuento_agenda_auto)) + float(despacho_estimado_txt)
+        if ready_cake_snapshot:
+            ready_cake_snapshot.update({
+                "subtotal_clp": int(round(float(subtotal_estimado))),
+                "discount_clp": int(round(float(descuento_agenda_auto))),
+                "shipping_clp": int(round(despacho_estimado_txt)),
+                "total_clp": int(round(total_estimado_txt)),
+            })
         ingredientes = f"{ingredientes}\nTotal estimado pedido: {_fmt_clp(total_estimado_txt)}"
         codigo_op = f"OPA-TI-{int(time.time())}-{uuid.uuid4().hex[:6].upper()}"[:80]
         codigo_pedido = ""
@@ -12374,7 +12388,7 @@ def api_tienda_agenda_reservar():
                 1 if entrega_tipo == "despacho" else 0,
                 direccion if entrega_tipo == "despacho" else None,
                 ingredientes,
-                round(max(0.0, float(subtotal_estimado) - float(descuento_agenda_auto)) + float(shipping_quote.get("shipping_fee") or 0) if (ready_cake_snapshot or cocteleria_snapshot) and shipping_quote else max(0.0, float(subtotal_estimado) - float(descuento_agenda_auto)) if (ready_cake_snapshot or cocteleria_snapshot) else 0, 2),
+                int(round(total_estimado_txt)) if ready_cake_snapshot else round(max(0.0, float(subtotal_estimado) - float(descuento_agenda_auto)) + float(shipping_quote.get("shipping_fee") or 0) if (cocteleria_snapshot and shipping_quote) else max(0.0, float(subtotal_estimado) - float(descuento_agenda_auto)) if cocteleria_snapshot else 0, 2),
                 "Reserva cliente tienda online",
                 codigo_op,
             ),
@@ -24983,7 +24997,10 @@ def api_agenda_eventos():
                     evento["torta_lista"] = snapshot
         finally:
             conn.close()
-        return jsonify({'success': True, 'eventos': eventos})
+        response = jsonify({'success': True, 'eventos': eventos})
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return response
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 

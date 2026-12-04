@@ -12692,6 +12692,72 @@ def _sincronizar_total_evento_cocteleria_snapshot(evento, cursor):
     return evento
 
 
+def _sincronizar_total_evento_torta_lista_snapshot(evento, cursor):
+    """Use the saved ready-cake quote, not the traditional cake defaults, as total source."""
+    if not isinstance(evento, dict) or str(evento.get("tipo") or "").strip().lower() != "torta":
+        return evento
+    try:
+        event_id = int(evento.get("id") or 0)
+    except (TypeError, ValueError):
+        return evento
+    if event_id <= 0:
+        return evento
+
+    ingredients = str(evento.get("ingredientes") or "")
+    snapshot = {}
+    try:
+        cursor.execute(
+            "SELECT snapshot_json FROM tienda_tortas_listas_reservas WHERE event_id=? LIMIT 1",
+            (event_id,),
+        )
+        row = cursor.fetchone()
+        if row:
+            raw = row["snapshot_json"] if isinstance(row, sqlite3.Row) else row[0]
+            parsed = json.loads(raw or "{}")
+            if isinstance(parsed, dict) and parsed.get("kind") == "READY_CAKE":
+                snapshot = parsed
+    except (sqlite3.Error, TypeError, ValueError, KeyError, IndexError):
+        return evento
+    if not snapshot:
+        return evento
+
+    authoritative_total = None
+    try:
+        if snapshot.get("total_clp") is not None:
+            authoritative_total = max(0, int(round(float(snapshot["total_clp"]))))
+        elif all(snapshot.get(key) is not None for key in ("subtotal_clp", "discount_clp", "shipping_clp")):
+            authoritative_total = max(
+                0,
+                int(round(float(snapshot["subtotal_clp"]) - float(snapshot["discount_clp"]) + float(snapshot["shipping_clp"]))),
+            )
+    except (TypeError, ValueError, OverflowError):
+        authoritative_total = None
+
+    # Legacy snapshots did not include a breakdown, but the original reservation
+    # detail has always stored the amount shown to the customer.
+    if authoritative_total is None:
+        match = re.search(
+            r"(?im)^\s*Total estimado pedido\s*:\s*\$?\s*([\d.,]+)",
+            ingredients,
+        )
+        if match:
+            digits = re.sub(r"\D", "", match.group(1))
+            if digits:
+                authoritative_total = int(digits)
+    if authoritative_total is None:
+        return evento
+
+    try:
+        stored_total = int(round(float(evento.get("total") or 0)))
+    except (TypeError, ValueError, OverflowError):
+        stored_total = 0
+    if stored_total != authoritative_total:
+        cursor.execute("UPDATE agenda_eventos SET total=? WHERE id=?", (authoritative_total, event_id))
+    evento["total"] = authoritative_total
+    evento["torta_lista"] = snapshot
+    return evento
+
+
 def obtener_eventos_agenda(fecha_desde=None, fecha_hasta=None):
     """Obtiene todos los eventos de la agenda"""
     conn = get_db()
@@ -12721,6 +12787,7 @@ def obtener_eventos_agenda(fecha_desde=None, fecha_hasta=None):
 
     for evento in resultado:
         _sincronizar_total_evento_cocteleria_snapshot(evento, cursor)
+        _sincronizar_total_evento_torta_lista_snapshot(evento, cursor)
     if conn.in_transaction:
         conn.commit()
     conn.close()
@@ -12747,6 +12814,7 @@ def obtener_evento_agenda_por_id(evento_id):
         evento = dict(row)
         evento["es_envio"] = bool(evento.get("es_envio"))
         _sincronizar_total_evento_cocteleria_snapshot(evento, cursor)
+        _sincronizar_total_evento_torta_lista_snapshot(evento, cursor)
         if conn.in_transaction:
             conn.commit()
         return evento

@@ -227,6 +227,48 @@ class PosCakesAgendaTests(unittest.TestCase):
             self.assertEqual(saved['torta_lista'], snapshot)
             self.assertEqual(saved['total'], 12345)
 
+    def test_ready_cake_agenda_total_is_repaired_from_saved_customer_summary(self):
+        import ready_cakes
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = os.path.join(temp_dir, 'ready-cake-agenda.sqlite')
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            ready_cakes.ensure_ready_cakes_schema(conn)
+            conn.execute('''CREATE TABLE agenda_eventos (
+                id INTEGER PRIMARY KEY, tipo TEXT, total REAL, ingredientes TEXT,
+                es_envio INTEGER DEFAULT 0, fecha TEXT, hora_inicio TEXT
+            )''')
+            conn.execute(
+                'INSERT INTO agenda_eventos(id,tipo,total,ingredientes,fecha,hora_inicio) VALUES(?,?,?,?,?,?)',
+                (151, 'torta', 21410, '--- Torta lista para agendar ---\nTotal estimado pedido: $38.100', '2026-12-07', '11:00'),
+            )
+            snapshot = {
+                'kind': 'READY_CAKE', 'model_id': 41, 'size_id': 82,
+                'model': 'Tortas Cuatro Leches', 'size': 'Torta 25 personas',
+                'servings': '25 personas', 'unit_price_clp': 38100,
+            }
+            conn.execute(
+                'INSERT INTO tienda_tortas_listas_reservas(request_key,event_id,model_id,size_id,snapshot_json) VALUES(?,?,?,?,?)',
+                ('ready-151', 151, 41, 82, json.dumps(snapshot)),
+            )
+            conn.commit()
+            conn.close()
+
+            def open_db():
+                db = sqlite3.connect(db_path)
+                db.row_factory = sqlite3.Row
+                return db
+
+            with patch.object(database, 'get_db', side_effect=open_db):
+                events = database.obtener_eventos_agenda()
+
+            self.assertEqual(events[0]['total'], 38100)
+            self.assertEqual(events[0]['torta_lista']['model'], 'Tortas Cuatro Leches')
+            verify = sqlite3.connect(db_path)
+            self.assertEqual(verify.execute('SELECT total FROM agenda_eventos WHERE id=151').fetchone()[0], 38100)
+            verify.close()
+
     def test_agenda_editor_keeps_ready_cakes_out_of_the_traditional_builder_and_downloads_real_pdf(self):
         template = (Path(__file__).resolve().parents[1] / 'templates' / 'agenda.html').read_text(encoding='utf-8')
         self.assertIn("evento.torta_lista && evento.torta_lista.kind === 'READY_CAKE'", template)
