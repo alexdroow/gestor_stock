@@ -4478,6 +4478,15 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
         }
 
     ingredientes_txt = reserva.get("ingredientes") or ""
+    manual_quote_snapshot = None
+    manual_quote_match = re.search(r"(?im)^---\s*Cotizacion manual JSON\s*---\s*\n(\{[^\n]*\})", str(ingredientes_txt or ""))
+    if manual_quote_match:
+        try:
+            parsed_quote = json.loads(manual_quote_match.group(1))
+            if isinstance(parsed_quote, dict) and parsed_quote.get("kind") == "MANUAL_QUOTE":
+                manual_quote_snapshot = parsed_quote
+        except (TypeError, ValueError):
+            manual_quote_snapshot = None
     sections = _split_sections(ingredientes_txt, "Ingredientes / Detalles")
     builder_data = _parse_builder_json(ingredientes_txt)
     if not builder_data:
@@ -4590,7 +4599,7 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
     cocteleria_extras_total = sum(float(x.get("value_clp") or 0) for x in cocteleria_extras)
     es_cocteleria = bool(cocteleria_items) or "reserva de cocteleria" in ingredientes_norm or "cocteleria" in _norm_text(reserva.get("titulo"))
     documento_tipo = str(reserva.get("documento_tipo") or "").strip().lower()
-    es_cotizacion = documento_tipo == "cotizacion"
+    es_cotizacion = documento_tipo == "cotizacion" or str(reserva.get("estado") or "").strip().lower() == "cotizacion" or bool(manual_quote_snapshot)
     es_reserva_pendiente = "reserva cliente tienda online" in motivo_raw or str(reserva.get("estado") or "").strip().lower() == "pendiente"
     estado_txt = "COTIZACION" if es_cotizacion else ("PENDIENTE" if es_reserva_pendiente else "CONFIRMADO")
     codigo_txt = _safe_text(reserva.get("codigo_pedido") or reserva.get("codigo_operacion") or (f"AGD-{rid:06d}" if rid else "-"))
@@ -4623,6 +4632,11 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
         titulo_pedido = "Pedido de cocteleria"
         tamano_txt = f"{len(cocteleria_items)} producto(s)" if cocteleria_items else "Detalle en agenda"
         subtitulo_pedido = "Cotizacion de productos seleccionados"
+    elif manual_quote_snapshot:
+        categoria_txt = "Cotizacion manual"
+        titulo_pedido = _safe_text(reserva.get("titulo") or "Cotizacion manual")
+        tamano_txt = "Detalle personalizado"
+        subtitulo_pedido = "Items definidos manualmente"
     total_reserva_db = _to_money_num(reserva.get("total"))
     cocteleria_total = sum(float(x.get("total_clp") or 0) for x in cocteleria_items)
     subtotal_productos = float(cocteleria_total or (catalog_data or {}).get("subtotal") or _money_from_text("subtotal estimado productos") or total_reserva_db or 0)
@@ -4630,6 +4644,17 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
     despacho_total = _money_from_text("envio") if es_despacho else 0.0
     total_productos = float((catalog_data or {}).get("total_productos") or max(0.0, subtotal_productos - descuento_total))
     total_final = total_reserva_db or _money_from_text("total estimado pedido") or (total_productos + despacho_total)
+    manual_quote_items = [dict(item or {}) for item in ((manual_quote_snapshot or {}).get("items") or []) if isinstance(item, dict)]
+    if manual_quote_snapshot:
+        try:
+            subtotal_productos = float(manual_quote_snapshot.get("subtotal_clp") or sum(float(item.get("subtotal") or 0) for item in manual_quote_items))
+            # The line snapshot is authoritative; older event totals can be stale.
+            total_final = float(manual_quote_snapshot.get("total_clp") or subtotal_productos)
+            total_productos = subtotal_productos
+            despacho_total = 0.0
+            descuento_total = 0.0
+        except (TypeError, ValueError, OverflowError):
+            pass
     if ready_cake_snapshot:
         # The ready-cake snapshot is the independent quote source. Older rows
         # may have a stale agenda total, so rebuild the PDF from saved price
@@ -4857,7 +4882,7 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
     c.setFont("Helvetica-Bold", 20)
     c.drawString(150, 740, "COTIZACION" if es_cotizacion else "COMPROBANTE")
     c.setFillColorRGB(*orange)
-    etiqueta_documento = "DE COCTELERIA" if es_cocteleria else ("DE TORTA" if es_cotizacion else "DE PEDIDO")
+    etiqueta_documento = "DE COTIZACION MANUAL" if manual_quote_snapshot else ("DE COCTELERIA" if es_cocteleria else ("DE TORTA" if es_cotizacion else "DE PEDIDO"))
     c.drawString(150, 718, etiqueta_documento)
     c.setStrokeColorRGB(*orange)
     c.setLineWidth(0.8)
@@ -4929,7 +4954,7 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
 
     # Resumen pedido y pago
     _draw_round(42, 222, 300, 154, radius=8, stroke=border, fill=(1, 0.995, 0.985), lw=0.7)
-    _draw_section_title(56, 358, "Productos de cocteleria" if es_cocteleria else "Detalle del pedido")
+    _draw_section_title(56, 358, "Detalle de cotizacion manual" if manual_quote_snapshot else ("Productos de cocteleria" if es_cocteleria else "Detalle del pedido"))
     resumen_rows = ([
         ("Tipo", "Torta lista"),
         ("Modelo", _safe_text(ready_cake_snapshot.get("model"))),
@@ -4947,14 +4972,25 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
         ("Nota", nota_catalogo),
         ("Referencias", f"{len(refs)} archivo(s)" if refs else "-"),
     ])
-    if es_cocteleria and cocteleria_items:
-        detail_rows = [
+    if (es_cocteleria and cocteleria_items) or manual_quote_snapshot:
+        if manual_quote_snapshot:
+            type_labels = {"producto": "Producto", "relleno": "Relleno", "decoracion": "Decoracion"}
+            detail_rows = [
+                (f"{type_labels.get(str(item.get('tipo') or ''), 'Item')} / {_safe_text(item.get('nombre'), 'Item')}",
+                 f"{item.get('cantidad', 0)} {_safe_text(item.get('unidad'), 'unidad')}",
+                 f"x {_fmt_money(item.get('precio_unitario') or 0)} = {_fmt_money(item.get('subtotal') or 0)}")
+                for item in manual_quote_items
+            ]
+        else:
+            detail_rows = [
             (f"{int(item.get('units_per_pack') or 0) or int(item.get('quantity') or 0)} {_safe_text(item.get('product_name'), 'Producto')} / {_safe_text(item.get('presentation_label'), 'Presentacion')}",
              str(int(item.get('quantity') or 0)),
              f" x {_fmt_money(item.get('unit_price_clp') or 0)} = {_fmt_money(item.get('total_clp') or 0)}")
             for item in cocteleria_items
-        ]
-        detail_rows.extend((f"Cargo extra / {_safe_text(item.get('description'), 'Cargo')}", "", _fmt_money(item.get('value_clp') or 0)) for item in cocteleria_extras)
+            ]
+            detail_rows.extend((f"Cargo extra / {_safe_text(item.get('description'), 'Cargo')}", "", _fmt_money(item.get('value_clp') or 0)) for item in cocteleria_extras)
+        if not detail_rows:
+            detail_rows = [("Sin lineas agregadas", "", "")]
         row_height = min(12, 110 / len(detail_rows))
         row_font = max(5.2, min(7.1, row_height * 0.64))
         for idx, (item_label, item_quantity, item_value) in enumerate(detail_rows):
@@ -25099,7 +25135,7 @@ def api_pos_monitor_agenda():
             """
             SELECT id, tipo, fecha, cliente, motivo, estado, codigo_operacion, creado, ingredientes
             FROM agenda_eventos
-            WHERE lower(trim(coalesce(estado, 'pendiente'))) IN ('pendiente', 'borrador')
+            WHERE lower(trim(coalesce(estado, 'pendiente'))) IN ('pendiente', 'borrador', 'cotizacion')
               AND lower(trim(coalesce(tipo, ''))) <> 'bloqueo'
               AND (
                     lower(coalesce(motivo, '')) LIKE '%reserva cliente tienda online%'

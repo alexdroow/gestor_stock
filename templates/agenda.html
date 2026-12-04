@@ -1030,7 +1030,8 @@
         .agenda-status-pill.listo,
         .agenda-status-pill.entregado { background: #dcfce7; color: #166534; }
         .agenda-status-pill.pendiente,
-        .agenda-status-pill.borrador { background: #ffedd5; color: #9a3412; }
+        .agenda-status-pill.borrador,
+        .agenda-status-pill.cotizacion { background: #fff1d6; color: #9a4b00; }
         .agenda-status-pill.cancelado { background: #fee2e2; color: #991b1b; }
 
         .agenda-delivery-pill {
@@ -2760,6 +2761,20 @@
             margin-top: 4px;
         }
 
+        .manual-quote-box { border:1px solid #fdba74; border-radius:12px; background:#fffaf4; padding:14px; margin-bottom:14px; }
+        .manual-quote-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; margin-bottom:12px; }
+        .manual-quote-head > div:first-child > strong { color:#7c2d12; font-size:15px; }
+        .manual-quote-status { flex:0 0 min(280px,40%); margin:0; }
+        .manual-quote-groups { display:grid; gap:10px; }
+        .manual-quote-groups section { padding:10px; border:1px solid #f2dfca; border-radius:10px; background:#fff; }
+        .manual-quote-groups h4 { margin:0 0 8px; color:#713512; font-size:13px; }
+        .manual-quote-line { display:grid; grid-template-columns:minmax(130px,2fr) minmax(58px,.65fr) minmax(82px,.85fr) minmax(90px,1fr) auto; gap:7px; align-items:center; margin:6px 0; }
+        .manual-quote-line input, .manual-quote-line select { width:100%; min-width:0; padding:8px; border:1px solid #ead6c2; border-radius:8px; }
+        .manual-quote-line-total { white-space:nowrap; font-size:12px; font-weight:800; color:#087f5b; text-align:right; }
+        .manual-quote-remove { border:0; border-radius:8px; min-width:34px; height:34px; background:#fff0ec; color:#b42318; font-weight:800; cursor:pointer; }
+        .manual-quote-total { display:flex; justify-content:space-between; padding:11px 12px; margin-top:10px; border-radius:9px; background:#e8f8ef; color:#145b3a; font-weight:800; }
+        .manual-quote-empty { color:#7c756d; font-size:12px; padding:5px 0; }
+
         .checkbox-group {
             display: flex;
             align-items: center;
@@ -3215,6 +3230,10 @@
             background: #3f2d14;
             border-color: #7c2d12;
         }
+        body.dark-mode .manual-quote-box { background:#3f2d14; border-color:#9a4d16; }
+        body.dark-mode .manual-quote-groups section { background:#1e293b; border-color:#475569; }
+        body.dark-mode .manual-quote-groups h4, body.dark-mode .manual-quote-head > div:first-child > strong { color:#fdba74; }
+        body.dark-mode .manual-quote-line input, body.dark-mode .manual-quote-line select { background:#0f172a; color:#f8fafc; border-color:#475569; }
         body.dark-mode .torta-manual-title {
             color: #fdba74;
         }
@@ -3654,6 +3673,12 @@
                 grid-template-columns: 1fr;
             }
 
+            .manual-quote-head { flex-direction:column; }
+            .manual-quote-status { flex:1 1 auto; width:100%; }
+            .manual-quote-line { grid-template-columns:minmax(0,1fr) minmax(62px,.55fr) minmax(82px,.8fr); }
+            .manual-quote-line [data-quote-unit], .manual-quote-line-total { grid-column:span 1; }
+            .manual-quote-line-total { text-align:left; }
+
             .torta-dispo-days-grid,
             .torta-dispo-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3883,6 +3908,7 @@
                             <button type="button" onclick="abrirBuscadorPedidos(); cerrarAgendaMoreMenu();">Buscar pedido</button>
                             <button type="button" onclick="abrirModalRellenosMes(); cerrarAgendaMoreMenu();">Rellenos del mes</button>
                             <button type="button" onclick="abrirClientesPasados(); cerrarAgendaMoreMenu();">Clientes de años anteriores</button>
+                            <button type="button" onclick="agendarCotizacionManual(); cerrarAgendaMoreMenu();">Cotizaci&oacute;n manual</button>
                             <button type="button" onclick="nuevoEvento(); cerrarAgendaMoreMenu();">Nuevo evento</button>
                             <button type="button" onclick="abrirConfig(); cerrarAgendaMoreMenu();">Configuracion</button>
                             <button type="button" onclick="eliminarEventosPasados(); cerrarAgendaMoreMenu();">Limpiar pasados</button>
@@ -3931,6 +3957,7 @@
                                 <option value="despachado">Despachado</option>
                                 <option value="entregado">Entregado</option>
                                 <option value="borrador">Por confirmar</option>
+                                <option value="cotizacion">Cotizaci&oacute;n</option>
                                 <option value="cancelado">Cancelado</option>
                             </select>
                             <select id="agenda-filter-entrega" onchange="actualizarFiltrosAgenda()">
@@ -4216,6 +4243,28 @@
 
                 <!-- Campos solo para tortas/pedidos -->
                 <div id="campos-cliente">
+                    <div class="manual-quote-box" id="bloque-cotizacion-manual" style="display:none;">
+                        <div class="manual-quote-head">
+                            <div>
+                                <strong>Cotizaci&oacute;n manual</strong>
+                                <p class="form-hint">No usa el cat&aacute;logo de tortas. Agrega productos, rellenos y decoraciones con cantidad, unidad y precio unitario.</p>
+                            </div>
+                            <div class="form-group manual-quote-status">
+                                <label for="cotizacion-estado">Estado</label>
+                                <select id="cotizacion-estado" onchange="actualizarAccionesGuardadoModal()">
+                                    <option value="cotizacion">Cotizaci&oacute;n (por confirmar)</option>
+                                    <option value="pendiente">Confirmado</option>
+                                    <option value="borrador">Borrador</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="manual-quote-groups">
+                            <section><h4>Productos</h4><div id="cotizacion-items-productos"></div><button type="button" class="btn-mini-add" onclick="agregarLineaCotizacionManual('producto')">+ Agregar producto</button></section>
+                            <section><h4>Rellenos</h4><div id="cotizacion-items-rellenos"></div><button type="button" class="btn-mini-add" onclick="agregarLineaCotizacionManual('relleno')">+ Agregar relleno</button></section>
+                            <section><h4>Decoraciones</h4><div id="cotizacion-items-decoraciones"></div><button type="button" class="btn-mini-add" onclick="agregarLineaCotizacionManual('decoracion')">+ Agregar decoraci&oacute;n</button></section>
+                        </div>
+                        <div class="manual-quote-total"><span>Total de cotizaci&oacute;n</span><strong id="cotizacion-total">$0</strong></div>
+                    </div>
                     <div class="torta-manual-box" id="bloque-torta-manual" style="display:none;">
                         <div class="torta-manual-title">&#127874; Agendado manual de torta (estructura tienda)</div>
                         <div class="form-row">
@@ -4736,6 +4785,8 @@
         let fechaOriginalEventoEdicion = '';
         let modoAgendarTorta = false;
         let modoAdminManualTorta = false;
+        let modoCotizacionManual = false;
+        let cotizacionManualLineas = { producto: [], relleno: [], decoracion: [] };
         let tortaCatalogoPublico = null;
         let tortaBuilder = null;
         let tortaCatalogoCargado = false;
@@ -4852,6 +4903,7 @@
         }
 
         function obtenerEstadoOperativoAgenda(evento) {
+            if (normalizarEstadoAgenda(evento && evento.estado, 'pendiente') === 'cotizacion') return 'cotizacion';
             if (esPedidoPendientePorConfirmar(evento)) return 'borrador';
             const seguimiento = normalizarEstadoSeguimientoAgenda(evento && evento.seguimiento_estado);
             const estadoBase = normalizarEstadoAgenda(evento && evento.estado, 'pendiente');
@@ -4864,6 +4916,7 @@
             const labels = {
                 pendiente: 'Pendiente',
                 borrador: 'Por confirmar',
+                cotizacion: 'Cotizacion',
                 recepcionado: 'Recepcionado',
                 produccion: 'En preparacion',
                 espera_envio: 'Listo',
@@ -5005,7 +5058,7 @@
 
         function normalizarEstadoAgenda(estado, defaultEstado = 'pendiente') {
             const val = String(estado || '').trim().toLowerCase();
-            if (['pendiente', 'completado', 'cancelado', 'borrador'].includes(val)) return val;
+            if (['pendiente', 'completado', 'cancelado', 'borrador', 'cotizacion'].includes(val)) return val;
             return defaultEstado;
         }
 
@@ -5014,7 +5067,8 @@
         }
 
         function esPedidoPendientePorConfirmar(evento) {
-            return esEventoBorrador(evento) || esReservaTiendaPendiente(evento);
+            return normalizarEstadoAgenda(evento && evento.estado, 'pendiente') === 'cotizacion'
+                || esEventoBorrador(evento) || esReservaTiendaPendiente(evento);
         }
 
         function claseCssEvento(evento) {
@@ -6026,12 +6080,18 @@
             const cocktail = detalleCocteleriaAgenda({ ...ev, ingredientes: document.getElementById('evento-ingredientes')?.value || ev.ingredientes });
             const esCocteleria = ficha.tipo === 'cocteleria' || cocktail.isCocktail;
             const detalleBase = ficha.detalle || {};
-            const detalle = esCocteleria ? {
+            const manualQuote = leerSnapshotCotizacionManual(document.getElementById('evento-ingredientes')?.value || ev.ingredientes);
+            const manualQuoteLines = (manualQuote?.items || []).map((item) => `${item.tipo === 'relleno' ? 'Relleno' : (item.tipo === 'decoracion' ? 'Decoracion' : 'Producto')}: ${item.nombre} - ${item.cantidad} ${item.unidad} - ${formatoMonedaCLP(item.subtotal)}`);
+            const detalle = manualQuote ? {
+                ...detalleBase, categoria: 'Cotizacion manual', tamano: `${manualQuote.items.length} item(s)`,
+                bizcocho: 'Detalle cotizado manualmente', sabores: manualQuoteLines.length ? manualQuoteLines : ['Sin items'],
+                extras: ['Rellenos y decoraciones incluidos en el detalle'], topper: [], otros: [], nota: '-'
+            } : (esCocteleria ? {
                 ...detalleBase, categoria: 'Coctelería', tamano: `${cocktail.items.length} producto(s)`,
                 bizcocho: 'Productos reservados', sabores: cocktail.items.length ? cocktail.items : ['Sin productos detallados'],
                 extras: cocktail.extras.length ? cocktail.extras : ['Sin valores extra'], topper: [], otros: cocktail.extras,
                 nota: String(document.getElementById('evento-ingredientes')?.value || ev.ingredientes || '').split(/\n/).find((line) => /^nota:/i.test(line.trim()))?.split(':').slice(1).join(':').trim() || '-'
-            } : detalleBase;
+            } : detalleBase);
             const estadoLabel = SEGUIMIENTO_ESTADOS_LABELS[ficha.seguimiento] || 'Pendiente';
             const tracking = seguimientoUrlPedido(ficha.codigo);
             const countdown = obtenerTextoCuentaRegresiva({
@@ -6071,7 +6131,7 @@
                     <div><div class="pedido-ficha-kicker">Hora</div><div class="pedido-ficha-main-title">${escapeHtml(ficha.hora)}</div></div>
                     <div><div class="pedido-ficha-kicker">Modalidad</div><div class="pedido-ficha-main-title">${escapeHtml(detalle.modalidad || '-')}</div></div>
                     <div><div class="pedido-ficha-kicker">Saldo pendiente</div><div class="pedido-ficha-main-title" style="color:#d16b00;">${formatoMonedaCLP(ficha.saldo)}</div></div>
-                    <div class="pedido-ficha-pill ${ficha.estado === 'borrador' ? 'warn' : ''}">&#10003; ${escapeHtml(ficha.estado === 'borrador' ? 'Pendiente' : 'Confirmado')}</div>
+                    <div class="pedido-ficha-pill ${['borrador', 'cotizacion'].includes(ficha.estado) ? 'warn' : ''}">${escapeHtml(ficha.estado === 'cotizacion' ? 'Cotizacion por confirmar' : (ficha.estado === 'borrador' ? 'Pendiente de confirmacion' : 'Confirmado'))}</div>
                 </div>
                 <div class="pedido-ficha-layout">
                     <div class="pedido-ficha-left">
@@ -6789,6 +6849,17 @@
                 return;
             }
 
+            if (modoCotizacionManual) {
+                const quote = snapshotCotizacionManual();
+                if (!guardadoBorrador && !quote.items.length) {
+                    alert('Agrega al menos un producto, relleno o decoraci&oacute;n con cantidad antes de guardar la cotizaci&oacute;n.');
+                    return;
+                }
+                ingredientesEvento = detalleCotizacionManualParaGuardar();
+                document.getElementById('evento-total').value = String(quote.total_clp);
+                if (!tituloEvento || tituloEvento === 'Sin titulo') tituloEvento = 'Cotizaci&oacute;n manual';
+            }
+
             if (esTortaManual) {
                 const dataTorta = obtenerDatosTortaManual();
                 if (!guardadoBorrador && !dataTorta.size) {
@@ -6844,10 +6915,12 @@
             }
 
             const estadoActual = normalizarEstadoAgenda(eventoEditando && eventoEditando.estado, 'pendiente');
-            let estadoGuardar = 'pendiente';
+            let estadoGuardar = modoCotizacionManual
+                ? String(document.getElementById('cotizacion-estado')?.value || 'cotizacion')
+                : 'pendiente';
             if (guardadoBorrador) {
                 estadoGuardar = 'borrador';
-            } else if (estadoActual === 'completado' || estadoActual === 'cancelado') {
+            } else if (!modoCotizacionManual && (estadoActual === 'completado' || estadoActual === 'cancelado')) {
                 estadoGuardar = estadoActual;
             }
 
@@ -8124,10 +8197,14 @@
                 return;
             }
             if (tipo === 'torta') {
-                abrirSelectorCuentaTransferenciaAgenda();
-                return;
+                if (!modoCotizacionManual) {
+                    abrirSelectorCuentaTransferenciaAgenda();
+                    return;
+                }
             }
-            const mensaje = tipo === 'cocteleria' ? construirMensajeCocteleriaWhatsAppAgenda() : construirMensajeWhatsAppAgenda('confirmacion');
+            const mensaje = modoCotizacionManual
+                ? mensajeCotizacionManual('')
+                : (tipo === 'cocteleria' ? construirMensajeCocteleriaWhatsAppAgenda() : construirMensajeWhatsAppAgenda('confirmacion'));
             const url = `https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`;
             window.open(url, '_blank', 'noopener,noreferrer');
         }
@@ -8231,7 +8308,7 @@
                     body: JSON.stringify({
                         telefono: telefono,
                         cliente: document.getElementById('evento-cliente').value || '',
-                        mensaje: construirMensajeWhatsAppAgenda('pdf'),
+                        mensaje: modoCotizacionManual ? mensajeCotizacionManual() : construirMensajeWhatsAppAgenda('pdf'),
                     }),
                 });
                 const data = await res.json();
@@ -10627,6 +10704,9 @@
             fechaOriginalEventoEdicion = '';
             modoAgendarTorta = false;
             modoAdminManualTorta = false;
+            modoCotizacionManual = false;
+            cotizacionManualLineas = { producto: [], relleno: [], decoracion: [] };
+            document.getElementById('bloque-cotizacion-manual').style.display = 'none';
             document.getElementById('evento-id').value = '';
             document.getElementById('evento-codigo-pedido').value = '';
             document.getElementById('evento-envio').checked = false;
@@ -10859,14 +10939,146 @@
             const esBloqueo = tipo === 'bloqueo';
             const esBorradorActual = normalizarEstadoAgenda(eventoEditando && eventoEditando.estado, 'pendiente') === 'borrador';
             const esReservaPendienteTienda = Boolean(eventoEditando && esReservaTiendaPendiente(eventoEditando));
-            btnDraft.style.display = (esBloqueo || esReservaPendienteTienda) ? 'none' : 'inline-block';
-            btnGuardar.textContent = (esBorradorActual || esReservaPendienteTienda) ? 'Confirmar pedido' : 'Guardar';
+            const quoteStatus = String(document.getElementById('cotizacion-estado')?.value || 'cotizacion');
+            btnDraft.style.display = (esBloqueo || esReservaPendienteTienda || modoCotizacionManual) ? 'none' : 'inline-block';
+            btnGuardar.textContent = modoCotizacionManual
+                ? (quoteStatus === 'cotizacion' ? 'Guardar cotizacion' : (quoteStatus === 'borrador' ? 'Guardar borrador' : 'Confirmar cotizacion'))
+                : ((esBorradorActual || esReservaPendienteTienda) ? 'Confirmar pedido' : 'Guardar');
+        }
+
+        const COTIZACION_MANUAL_MARKER = '--- Cotizacion manual JSON ---';
+        const COTIZACION_MANUAL_CATEGORIAS = ['producto', 'relleno', 'decoracion'];
+
+        function lineasCotizacionManualValidas() {
+            return COTIZACION_MANUAL_CATEGORIAS.flatMap((tipo) => (cotizacionManualLineas[tipo] || [])
+                .map((linea) => ({
+                    tipo,
+                    nombre: String(linea.nombre || '').trim(),
+                    cantidad: Math.max(0, Number(linea.cantidad) || 0),
+                    unidad: String(linea.unidad || 'unidad').trim() || 'unidad',
+                    precio_unitario: Math.max(0, Math.round(Number(linea.precio_unitario) || 0)),
+                }))
+                .filter((linea) => linea.nombre && linea.cantidad > 0)
+                .map((linea) => ({ ...linea, subtotal: Math.round(linea.cantidad * linea.precio_unitario) })));
+        }
+
+        function snapshotCotizacionManual() {
+            const items = lineasCotizacionManualValidas();
+            const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
+            return { kind: 'MANUAL_QUOTE', version: 1, items, subtotal_clp: subtotal, total_clp: subtotal };
+        }
+
+        function renderizarCotizacionManual() {
+            const titleMap = { producto: 'Producto', relleno: 'Relleno', decoracion: 'Decoración' };
+            const targetMap = { producto: 'cotizacion-items-productos', relleno: 'cotizacion-items-rellenos', decoracion: 'cotizacion-items-decoraciones' };
+            COTIZACION_MANUAL_CATEGORIAS.forEach((tipo) => {
+                const target = document.getElementById(targetMap[tipo]);
+                if (!target) return;
+                const rows = cotizacionManualLineas[tipo] || [];
+                target.innerHTML = rows.length ? rows.map((linea, index) => {
+                    const quantity = Math.max(0, Number(linea.cantidad) || 0);
+                    const unitPrice = Math.max(0, Math.round(Number(linea.precio_unitario) || 0));
+                    return `<div class="manual-quote-line">
+                        <input type="text" aria-label="${titleMap[tipo]}" placeholder="${titleMap[tipo]}" value="${escapeHtml(linea.nombre || '')}" oninput="actualizarLineaCotizacionManual('${tipo}',${index},'nombre',this.value)">
+                        <input type="number" min="0.01" step="0.01" inputmode="decimal" aria-label="Cantidad" placeholder="Cant." value="${linea.cantidad ?? 1}" oninput="actualizarLineaCotizacionManual('${tipo}',${index},'cantidad',this.value)">
+                        <input type="text" data-quote-unit aria-label="Unidad" placeholder="unidad" value="${escapeHtml(linea.unidad || 'unidad')}" oninput="actualizarLineaCotizacionManual('${tipo}',${index},'unidad',this.value)">
+                        <input type="number" min="0" step="1" inputmode="numeric" aria-label="Precio por unidad" placeholder="$ por unidad" value="${linea.precio_unitario ?? 0}" oninput="actualizarLineaCotizacionManual('${tipo}',${index},'precio_unitario',this.value)">
+                        <span class="manual-quote-line-total">${formatoMonedaCLP(Math.round(quantity * unitPrice))}</span>
+                        <button type="button" class="manual-quote-remove" aria-label="Eliminar ${titleMap[tipo]}" onclick="eliminarLineaCotizacionManual('${tipo}',${index})">&times;</button>
+                    </div>`;
+                }).join('') : '<div class="manual-quote-empty">Aún no agregas líneas.</div>';
+            });
+            actualizarResumenCotizacionManual();
+        }
+
+        function actualizarResumenCotizacionManual() {
+            const total = snapshotCotizacionManual().total_clp;
+            const totalNode = document.getElementById('cotizacion-total');
+            const totalInput = document.getElementById('evento-total');
+            if (totalNode) totalNode.textContent = formatoMonedaCLP(total);
+            if (modoCotizacionManual && totalInput) totalInput.value = String(total);
+            if (modoCotizacionManual && eventoEditando) eventoEditando.total = total;
+            calcularRestante();
+            actualizarAccionesGuardadoModal();
+        }
+
+        function agregarLineaCotizacionManual(tipo) {
+            if (!COTIZACION_MANUAL_CATEGORIAS.includes(tipo)) return;
+            cotizacionManualLineas[tipo].push({ nombre: '', cantidad: 1, unidad: 'unidad', precio_unitario: 0 });
+            renderizarCotizacionManual();
+            const containers = { producto: 'cotizacion-items-productos', relleno: 'cotizacion-items-rellenos', decoracion: 'cotizacion-items-decoraciones' };
+            document.getElementById(containers[tipo])?.querySelector('.manual-quote-line:last-child input')?.focus();
+        }
+
+        function actualizarLineaCotizacionManual(tipo, index, key, value) {
+            if (!COTIZACION_MANUAL_CATEGORIAS.includes(tipo) || !cotizacionManualLineas[tipo]?.[index]) return;
+            cotizacionManualLineas[tipo][index][key] = ['cantidad', 'precio_unitario'].includes(key) ? Number(value || 0) : value;
+            const targets = { producto: 'cotizacion-items-productos', relleno: 'cotizacion-items-rellenos', decoracion: 'cotizacion-items-decoraciones' };
+            const row = document.getElementById(targets[tipo])?.children[index];
+            const item = cotizacionManualLineas[tipo][index];
+            const subtotal = Math.round((Number(item.cantidad) || 0) * (Number(item.precio_unitario) || 0));
+            const lineTotal = row?.querySelector('.manual-quote-line-total');
+            if (lineTotal) lineTotal.textContent = formatoMonedaCLP(subtotal);
+            actualizarResumenCotizacionManual();
+        }
+
+        function eliminarLineaCotizacionManual(tipo, index) {
+            if (!COTIZACION_MANUAL_CATEGORIAS.includes(tipo)) return;
+            cotizacionManualLineas[tipo].splice(index, 1);
+            renderizarCotizacionManual();
+        }
+
+        function leerSnapshotCotizacionManual(texto) {
+            const raw = String(texto || '').replace(/\r/g, '');
+            const markerIndex = raw.indexOf(COTIZACION_MANUAL_MARKER);
+            if (markerIndex < 0) return null;
+            const jsonText = raw.slice(markerIndex + COTIZACION_MANUAL_MARKER.length).trim().split('\n')[0];
+            try {
+                const value = JSON.parse(jsonText);
+                return value && value.kind === 'MANUAL_QUOTE' && Array.isArray(value.items) ? value : null;
+            } catch (_) { return null; }
+        }
+
+        function cargarLineasCotizacionManual(snapshot) {
+            cotizacionManualLineas = { producto: [], relleno: [], decoracion: [] };
+            (snapshot?.items || []).forEach((item) => {
+                const tipo = COTIZACION_MANUAL_CATEGORIAS.includes(item.tipo) ? item.tipo : 'producto';
+                cotizacionManualLineas[tipo].push({
+                    nombre: String(item.nombre || ''), cantidad: Number(item.cantidad || 1),
+                    unidad: String(item.unidad || 'unidad'), precio_unitario: Number(item.precio_unitario || 0),
+                });
+            });
+            renderizarCotizacionManual();
+        }
+
+        function detalleCotizacionManualParaGuardar() {
+            const snapshot = snapshotCotizacionManual();
+            const current = String(document.getElementById('evento-ingredientes')?.value || '').replace(/\r/g, '');
+            const notes = current.split(COTIZACION_MANUAL_MARKER)[0].trim();
+            const labels = { producto: 'Producto', relleno: 'Relleno', decoracion: 'Decoración' };
+            const rows = snapshot.items.map((item) => `- ${labels[item.tipo]}: ${item.nombre} | ${item.cantidad} ${item.unidad} x ${formatoMonedaCLP(item.precio_unitario)} = ${formatoMonedaCLP(item.subtotal)}`);
+            const readable = ['--- Cotizacion manual ---', ...rows, `Subtotal de items: ${formatoMonedaCLP(snapshot.subtotal_clp)}`];
+            return `${notes ? `${notes}\n` : ''}${readable.join('\n')}\n${COTIZACION_MANUAL_MARKER}\n${JSON.stringify(snapshot)}`;
+        }
+
+        function mensajeCotizacionManual(pdfUrl = '{pdf_url}') {
+            const snapshot = snapshotCotizacionManual();
+            const labels = { producto: 'Producto', relleno: 'Relleno', decoracion: 'Decoración' };
+            const lines = snapshot.items.map((item) => `- ${labels[item.tipo]}: ${item.nombre} | ${item.cantidad} ${item.unidad} x ${formatoMonedaCLP(item.precio_unitario)} = ${formatoMonedaCLP(item.subtotal)}`);
+            const cliente = String(document.getElementById('evento-cliente')?.value || eventoEditando?.cliente || '').trim();
+            const fecha = String(document.getElementById('evento-fecha')?.value || eventoEditando?.fecha || '').trim();
+            const hora = String(document.getElementById('evento-entrega')?.value || document.getElementById('evento-hora-inicio')?.value || '').trim();
+            const entrega = document.getElementById('evento-envio')?.checked ? `Despacho a ${document.getElementById('evento-direccion')?.value || 'dirección por confirmar'}` : 'Retiro en tienda';
+            return [`Hola${cliente ? ` ${cliente}` : ''}, te compartimos la cotización de tu pedido:`, ...lines, `Total cotizado: ${formatoMonedaCLP(snapshot.total_clp)}`, `Fecha: ${fecha} ${hora}`.trim(), `Entrega: ${entrega}`, 'Esta cotización está pendiente de confirmación.', pdfUrl ? `Comprobante PDF: ${pdfUrl}` : ''].filter(Boolean).join('\n');
         }
 
         // FORMULARIO
         function nuevoEvento() {
             eventoEditando = null;
             modoAgendarTorta = false;
+            modoCotizacionManual = false;
+            cotizacionManualLineas = { producto: [], relleno: [], decoracion: [] };
+            document.getElementById('bloque-cotizacion-manual').style.display = 'none';
             document.getElementById('modal-titulo').textContent = 'Nuevo Evento';
             document.getElementById('btn-eliminar').style.display = 'none';
 
@@ -10890,6 +11102,7 @@
             document.getElementById('bloqueo-motivo').value = '';
             document.getElementById('evento-alerta').value = config.alertaDefault;
             document.getElementById('evento-restante').textContent = '$0';
+            document.getElementById('cotizacion-estado').value = 'cotizacion';
             limpiarCamposTortaManual();
             mostrarBloqueTortaManual(false);
 
@@ -10924,6 +11137,31 @@
             cargarCatalogoTortaManual(true).finally(() => renderTortaBuilder());
             cambiarTipo();
             if (mobileWizard) actualizarWizardTortaMovil();
+        }
+
+        function agendarCotizacionManual(fechaSugerida = null) {
+            cerrarFiltrosAgendaMovil();
+            document.body.classList.remove('agenda-mobile-detail-open');
+            nuevoEvento();
+            modoCotizacionManual = true;
+            const eventModal = document.getElementById('modal-evento');
+            eventModal?.classList.remove('agenda-mobile-wizard-active');
+            document.getElementById('modal-titulo').textContent = 'Nueva cotizaci&oacute;n manual';
+            document.getElementById('evento-tipo').value = 'torta';
+            document.getElementById('evento-tipo').disabled = true;
+            document.getElementById('evento-titulo').value = 'Cotizaci&oacute;n manual';
+            document.getElementById('cotizacion-estado').value = 'cotizacion';
+            document.getElementById('bloque-cotizacion-manual').style.display = 'block';
+            cotizacionManualLineas = { producto: [], relleno: [], decoracion: [] };
+            agregarLineaCotizacionManual('producto');
+            if (fechaSugerida) document.getElementById('evento-fecha').value = fechaSugerida;
+            document.getElementById('evento-restante').textContent = '$0';
+            cambiarTipo();
+            toggleEnvio();
+            actualizarAccionesGuardadoModal();
+            actualizarVisibilidadBotonPdf();
+            actualizarBotonWhatsAppCliente();
+            abrirModal();
         }
 
         async function editarEvento(id) {
@@ -10968,8 +11206,20 @@
             document.getElementById('bloqueo-motivo').value = evento.motivo || '';
             document.getElementById('evento-alerta').value = evento.alerta_minutos || 1440;
             limpiarCamposTortaManual();
+            const detalleEvento = String(evento.ingredientes || '');
             const esTorta = String(evento.tipo || '').trim().toLowerCase() === 'torta';
             const esTortaLista = Boolean(evento.torta_lista && evento.torta_lista.kind === 'READY_CAKE');
+            const manualQuoteSnapshot = leerSnapshotCotizacionManual(detalleEvento);
+            modoCotizacionManual = Boolean(manualQuoteSnapshot);
+            document.getElementById('bloque-cotizacion-manual').style.display = modoCotizacionManual ? 'block' : 'none';
+            if (modoCotizacionManual) {
+                document.getElementById('modal-titulo').textContent = 'Editar cotizaci&oacute;n manual';
+                document.getElementById('evento-tipo').value = 'torta';
+                document.getElementById('evento-tipo').disabled = true;
+                document.getElementById('cotizacion-estado').value = normalizarEstadoAgenda(evento.estado, 'cotizacion');
+                cargarLineasCotizacionManual(manualQuoteSnapshot);
+                document.getElementById('evento-ingredientes').value = detalleEvento.split(COTIZACION_MANUAL_MARKER)[0].trim();
+            }
             if (esTortaLista) {
                 const ready = evento.torta_lista;
                 const subtotalReady = Number(ready.subtotal_clp ?? ready.unit_price_clp ?? 0) || 0;
@@ -10983,9 +11233,13 @@
                     document.getElementById('evento-total').value = String(evento.total);
                 }
             }
-            const detalleEvento = String(evento.ingredientes || '');
             const detalleNorm = detalleEvento.toLowerCase();
             if (esTorta && !esTortaLista) {
+                if (modoCotizacionManual) {
+                    modoAgendarTorta = false;
+                    modoAdminManualTorta = false;
+                    mostrarBloqueTortaManual(false);
+                } else {
                 modoAgendarTorta = true;
                 modoAdminManualTorta = true;
                 mostrarBloqueTortaManual(true);
@@ -10997,6 +11251,7 @@
                     aplicarDetalleTortaManualDesdeTexto(detalleEvento);
                 } else {
                     renderTortaBuilder();
+                }
                 }
             } else {
                 modoAgendarTorta = false;
@@ -11408,9 +11663,11 @@
                 if (!box) return false;
                 return String(box.style.display || '').toLowerCase() !== 'none';
             })();
-            const ingredientesArmados = ((modoAgendarTorta || bloqueManualVisible) && String(tipoSeleccionado).toLowerCase() === 'torta')
+            const ingredientesArmados = modoCotizacionManual
+                ? detalleCotizacionManualParaGuardar()
+                : (((modoAgendarTorta || bloqueManualVisible) && String(tipoSeleccionado).toLowerCase() === 'torta')
                 ? detalleTortaManualArmado()
-                : ingredientesFuente;
+                : ingredientesFuente);
             return {
                 id: eventoId || (eventoEditando && eventoEditando.id) || '',
                 codigo_pedido: codigoPedido,

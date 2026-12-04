@@ -151,6 +151,29 @@ class PosCakesAgendaTests(unittest.TestCase):
         self.assertIn('content: "Sin confirmar"', template)
         self.assertIn('labelEstadoOperativoAgenda(status)', template)
 
+    def test_manual_agenda_quotes_are_catalog_independent_and_supported_in_mobile_agenda(self):
+        root = Path(__file__).resolve().parents[1]
+        template = (root / 'templates' / 'agenda.html').read_text(encoding='utf-8')
+        backend = (root / 'app.py').read_text(encoding='utf-8')
+
+        self.assertIn('function agendarCotizacionManual(', template)
+        self.assertIn("agregarLineaCotizacionManual('producto')", template)
+        self.assertIn("agregarLineaCotizacionManual('relleno')", template)
+        self.assertIn("agregarLineaCotizacionManual('decoracion')", template)
+        self.assertIn('--- Cotizacion manual JSON ---', template)
+        self.assertIn('const ingredientesArmados = modoCotizacionManual', template)
+        self.assertIn('detalleCotizacionManualParaGuardar()', template)
+        self.assertIn("'cotizacion'", template)
+        self.assertIn("DE COTIZACION MANUAL", backend)
+        self.assertIn('manual_quote_snapshot.get("total_clp") or subtotal_productos', backend)
+        self.assertEqual(database._normalizar_estado_evento_agenda('cotizacion'), 'cotizacion')
+
+    def test_manual_quote_pdf_uses_saved_lines_and_authoritative_snapshot_total(self):
+        backend = (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')
+        self.assertIn('manual_quote_items = [dict(item or {})', backend)
+        self.assertIn('"Detalle de cotizacion manual" if manual_quote_snapshot', backend)
+        self.assertIn('manual_quote_snapshot.get("total_clp") or subtotal_productos', backend)
+
     def test_agenda_reuses_its_existing_58mm_ticket_for_native_pos_printing(self):
         template = (Path(__file__).resolve().parents[1] / 'templates' / 'agenda.html').read_text(encoding='utf-8')
 

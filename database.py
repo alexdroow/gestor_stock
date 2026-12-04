@@ -12856,7 +12856,7 @@ def obtener_evento_agenda_por_id(evento_id):
 
 def _normalizar_estado_evento_agenda(estado, default="pendiente"):
     estado_norm = str(estado or "").strip().lower()
-    permitidos = {"pendiente", "completado", "cancelado", "borrador"}
+    permitidos = {"pendiente", "completado", "cancelado", "borrador", "cotizacion"}
     if estado_norm in permitidos:
         return estado_norm
     return str(default or "pendiente").strip().lower()
@@ -12872,7 +12872,7 @@ def actualizar_estado_evento_agenda(evento_id, estado):
         return {"success": False, "error": "Evento inválido"}
 
     estado_normalizado = _normalizar_estado_evento_agenda(estado, default="")
-    if estado_normalizado not in {"pendiente", "completado", "cancelado", "borrador"}:
+    if estado_normalizado not in {"pendiente", "completado", "cancelado", "borrador", "cotizacion"}:
         return {"success": False, "error": "Estado inválido"}
 
     conn = get_db()
