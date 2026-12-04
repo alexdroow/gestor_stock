@@ -269,11 +269,63 @@ class PosCakesAgendaTests(unittest.TestCase):
             self.assertEqual(verify.execute('SELECT total FROM agenda_eventos WHERE id=151').fetchone()[0], 38100)
             verify.close()
 
+    def test_ready_cake_reconciles_stale_snapshot_total_from_saved_quote_components(self):
+        import ready_cakes
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = os.path.join(temp_dir, 'ready-cake-stale-total.sqlite')
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            ready_cakes.ensure_ready_cakes_schema(conn)
+            conn.execute('''CREATE TABLE agenda_eventos (
+                id INTEGER PRIMARY KEY, tipo TEXT, total REAL, ingredientes TEXT,
+                es_envio INTEGER DEFAULT 0, fecha TEXT, hora_inicio TEXT
+            )''')
+            conn.execute(
+                'INSERT INTO agenda_eventos(id,tipo,total,ingredientes) VALUES(?,?,?,?)',
+                (152, 'torta', 21410, 'Total estimado pedido: $21.410'),
+            )
+            snapshot = {
+                'kind': 'READY_CAKE', 'model_id': 41, 'size_id': 82,
+                'model': 'Torta Bizcocho Moka', 'size': 'Torta Moka 40 Personas',
+                'servings': '40 personas', 'unit_price_clp': 53550,
+                'subtotal_clp': 53550, 'discount_clp': 0, 'shipping_clp': 0,
+                'total_clp': 21410,
+            }
+            conn.execute(
+                'INSERT INTO tienda_tortas_listas_reservas(request_key,event_id,model_id,size_id,snapshot_json) VALUES(?,?,?,?,?)',
+                ('ready-152-stale', 152, 41, 82, json.dumps(snapshot)),
+            )
+            conn.commit()
+
+            event = dict(conn.execute('SELECT * FROM agenda_eventos WHERE id=152').fetchone())
+            database._sincronizar_total_evento_torta_lista_snapshot(event, conn.cursor())
+            self.assertEqual(event['total'], 53550)
+            saved_total = conn.execute('SELECT total FROM agenda_eventos WHERE id=152').fetchone()[0]
+            saved_snapshot = json.loads(conn.execute(
+                'SELECT snapshot_json FROM tienda_tortas_listas_reservas WHERE event_id=152'
+            ).fetchone()[0])
+            self.assertEqual(saved_total, 53550)
+            self.assertEqual(saved_snapshot['total_clp'], 53550)
+
+            # An admin price edit must win over the catalog quote on subsequent reads.
+            saved_snapshot['admin_total_override_clp'] = 60000
+            conn.execute(
+                'UPDATE tienda_tortas_listas_reservas SET snapshot_json=? WHERE event_id=152',
+                (json.dumps(saved_snapshot),),
+            )
+            event['total'] = 21410
+            database._sincronizar_total_evento_torta_lista_snapshot(event, conn.cursor())
+            self.assertEqual(event['total'], 60000)
+            conn.close()
+
     def test_agenda_editor_keeps_ready_cakes_out_of_the_traditional_builder_and_downloads_real_pdf(self):
         template = (Path(__file__).resolve().parents[1] / 'templates' / 'agenda.html').read_text(encoding='utf-8')
         self.assertIn("evento.torta_lista && evento.torta_lista.kind === 'READY_CAKE'", template)
         self.assertIn('if (esTorta && !esTortaLista)', template)
         self.assertIn("readyCake.model || 'Torta lista'", template)
+        self.assertIn('ready.admin_total_override_clp', template)
+        self.assertIn('Math.max(0, subtotalReady - discountReady + shippingReady)', template)
         self.assertIn("contentType.includes('application/pdf')", template)
         self.assertIn('agenda-pdf-progress', template)
 

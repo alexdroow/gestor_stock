@@ -12723,13 +12723,22 @@ def _sincronizar_total_evento_torta_lista_snapshot(evento, cursor):
 
     authoritative_total = None
     try:
-        if snapshot.get("total_clp") is not None:
-            authoritative_total = max(0, int(round(float(snapshot["total_clp"]))))
-        elif all(snapshot.get(key) is not None for key in ("subtotal_clp", "discount_clp", "shipping_clp")):
-            authoritative_total = max(
-                0,
-                int(round(float(snapshot["subtotal_clp"]) - float(snapshot["discount_clp"]) + float(snapshot["shipping_clp"]))),
-            )
+        # An explicit admin edit is authoritative. Otherwise recompute from the
+        # saved quote components before trusting total_clp, which can be stale
+        # on reservations created by earlier versions of the booking flow.
+        if snapshot.get("admin_total_override_clp") is not None:
+            authoritative_total = max(0, int(round(float(snapshot["admin_total_override_clp"]))))
+        else:
+            subtotal_raw = snapshot.get("subtotal_clp")
+            if subtotal_raw is None:
+                subtotal_raw = snapshot.get("unit_price_clp")
+            if subtotal_raw is not None:
+                subtotal = float(subtotal_raw)
+                discount = float(snapshot.get("discount_clp") or 0)
+                shipping = float(snapshot.get("shipping_clp") or 0)
+                authoritative_total = max(0, int(round(subtotal - discount + shipping)))
+            elif snapshot.get("total_clp") is not None:
+                authoritative_total = max(0, int(round(float(snapshot["total_clp"]))))
     except (TypeError, ValueError, OverflowError):
         authoritative_total = None
 
@@ -12763,6 +12772,19 @@ def _sincronizar_total_evento_torta_lista_snapshot(evento, cursor):
         stored_total = 0
     if stored_total != authoritative_total:
         cursor.execute("UPDATE agenda_eventos SET total=? WHERE id=?", (authoritative_total, event_id))
+    try:
+        snapshot_total = int(round(float(snapshot.get("total_clp"))))
+    except (TypeError, ValueError, OverflowError):
+        snapshot_total = -1
+    if snapshot_total >= 0 and snapshot_total != authoritative_total:
+        snapshot["total_clp"] = authoritative_total
+        try:
+            cursor.execute(
+                "UPDATE tienda_tortas_listas_reservas SET snapshot_json=? WHERE event_id=?",
+                (json.dumps(snapshot, ensure_ascii=False), event_id),
+            )
+        except sqlite3.Error:
+            pass
     evento["total"] = authoritative_total
     evento["torta_lista"] = snapshot
     return evento
@@ -13337,6 +13359,28 @@ def guardar_evento_agenda(evento):
                     "INSERT INTO tienda_cocteleria_reserva_lineas(event_id,model_id,presentation_id,snapshot_json) VALUES(?,?,?,?)",
                     (evento["id"], int(cocktail_line["model_id"]), int(cocktail_line["presentation_id"]), json.dumps(cocktail_line, ensure_ascii=False)),
                 )
+
+        # READY_CAKE bookings use their own immutable product snapshot, not the
+        # traditional cake builder. Preserve it and record an intentional admin
+        # total edit separately so later reconciliation cannot restore stale data.
+        if tipo == "torta":
+            try:
+                cursor.execute(
+                    "SELECT snapshot_json FROM tienda_tortas_listas_reservas WHERE event_id=? LIMIT 1",
+                    (evento["id"],),
+                )
+                ready_row = cursor.fetchone()
+                if ready_row:
+                    ready_snapshot = json.loads(ready_row["snapshot_json"] or "{}")
+                    if isinstance(ready_snapshot, dict) and ready_snapshot.get("kind") == "READY_CAKE":
+                        ready_snapshot["admin_total_override_clp"] = max(0, int(round(float(evento.get("total") or 0))))
+                        ready_snapshot["total_clp"] = ready_snapshot["admin_total_override_clp"]
+                        cursor.execute(
+                            "UPDATE tienda_tortas_listas_reservas SET snapshot_json=? WHERE event_id=?",
+                            (json.dumps(ready_snapshot, ensure_ascii=False), evento["id"]),
+                        )
+            except (sqlite3.Error, TypeError, ValueError, OverflowError, json.JSONDecodeError):
+                pass
 
         # Al editar/crear se reinician descartes para recalcular nuevos avisos.
         cursor.execute("DELETE FROM agenda_recordatorios_descartados WHERE evento_id = ?", (evento["id"],))

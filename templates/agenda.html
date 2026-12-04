@@ -10970,6 +10970,19 @@
             limpiarCamposTortaManual();
             const esTorta = String(evento.tipo || '').trim().toLowerCase() === 'torta';
             const esTortaLista = Boolean(evento.torta_lista && evento.torta_lista.kind === 'READY_CAKE');
+            if (esTortaLista) {
+                const ready = evento.torta_lista;
+                const subtotalReady = Number(ready.subtotal_clp ?? ready.unit_price_clp ?? 0) || 0;
+                const discountReady = Number(ready.discount_clp || 0) || 0;
+                const shippingReady = Number(ready.shipping_clp || 0) || 0;
+                const totalReady = ready.admin_total_override_clp != null
+                    ? Number(ready.admin_total_override_clp)
+                    : Math.max(0, subtotalReady - discountReady + shippingReady);
+                if (Number.isFinite(totalReady)) {
+                    evento.total = Math.max(0, Math.round(totalReady));
+                    document.getElementById('evento-total').value = String(evento.total);
+                }
+            }
             const detalleEvento = String(evento.ingredientes || '');
             const detalleNorm = detalleEvento.toLowerCase();
             if (esTorta && !esTortaLista) {

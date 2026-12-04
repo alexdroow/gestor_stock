@@ -4630,6 +4630,28 @@ def _crear_pdf_reserva_agenda_tienda(reserva):
     despacho_total = _money_from_text("envio") if es_despacho else 0.0
     total_productos = float((catalog_data or {}).get("total_productos") or max(0.0, subtotal_productos - descuento_total))
     total_final = total_reserva_db or _money_from_text("total estimado pedido") or (total_productos + despacho_total)
+    if ready_cake_snapshot:
+        # The ready-cake snapshot is the independent quote source. Older rows
+        # may have a stale agenda total, so rebuild the PDF from saved price
+        # components (or the explicit admin override) rather than that field.
+        try:
+            subtotal_ready = float(
+                ready_cake_snapshot.get("subtotal_clp")
+                if ready_cake_snapshot.get("subtotal_clp") is not None
+                else ready_cake_snapshot.get("unit_price_clp") or 0
+            )
+            discount_ready = float(ready_cake_snapshot.get("discount_clp") or 0)
+            shipping_ready = float(ready_cake_snapshot.get("shipping_clp") or 0)
+            total_ready = ready_cake_snapshot.get("admin_total_override_clp")
+            if total_ready is None:
+                total_ready = subtotal_ready - discount_ready + shipping_ready
+            subtotal_productos = max(0.0, subtotal_ready)
+            total_productos = max(0.0, subtotal_productos - discount_ready)
+            descuento_total = max(0.0, discount_ready)
+            despacho_total = max(0.0, shipping_ready)
+            total_final = max(0.0, float(total_ready))
+        except (TypeError, ValueError, OverflowError):
+            pass
     es_cocteleria_agenda_manual = (
         es_cocteleria
         and (
