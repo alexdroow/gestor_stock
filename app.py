@@ -24995,6 +24995,10 @@ def api_agenda_eventos():
                 snapshot = by_event.get(int(evento.get("id") or 0))
                 if snapshot:
                     evento["torta_lista"] = snapshot
+                    from database import _sincronizar_total_evento_torta_lista_snapshot
+                    _sincronizar_total_evento_torta_lista_snapshot(evento, conn.cursor())
+            if conn.in_transaction:
+                conn.commit()
         finally:
             conn.close()
         response = jsonify({'success': True, 'eventos': eventos})

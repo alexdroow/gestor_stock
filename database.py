@@ -12733,8 +12733,8 @@ def _sincronizar_total_evento_torta_lista_snapshot(evento, cursor):
     except (TypeError, ValueError, OverflowError):
         authoritative_total = None
 
-    # Legacy snapshots did not include a breakdown, but the original reservation
-    # detail has always stored the amount shown to the customer.
+    # Legacy snapshots may not have a breakdown or final-total line. Reconstruct
+    # from the saved catalogue price and any discount/shipping recorded with it.
     if authoritative_total is None:
         match = re.search(
             r"(?im)^\s*Total estimado pedido\s*:\s*\$?\s*([\d.,]+)",
@@ -12744,6 +12744,16 @@ def _sincronizar_total_evento_torta_lista_snapshot(evento, cursor):
             digits = re.sub(r"\D", "", match.group(1))
             if digits:
                 authoritative_total = int(digits)
+    if authoritative_total is None and snapshot.get("unit_price_clp") is not None:
+        try:
+            subtotal = int(round(float(snapshot["unit_price_clp"])))
+            discount_match = re.search(r"(?im)^\s*Descuento aplicado\s*:\s*-?\s*\$?\s*([\d.,]+)", ingredients)
+            shipping_match = re.search(r"(?im)^\s*Env[ií]o\s*:\s*\$?\s*([\d.,]+)", ingredients)
+            discount = int(re.sub(r"\D", "", discount_match.group(1))) if discount_match else 0
+            shipping = int(re.sub(r"\D", "", shipping_match.group(1))) if shipping_match else 0
+            authoritative_total = max(0, subtotal - discount + shipping)
+        except (TypeError, ValueError, OverflowError):
+            authoritative_total = None
     if authoritative_total is None:
         return evento
 

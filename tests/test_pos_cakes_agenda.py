@@ -227,7 +227,7 @@ class PosCakesAgendaTests(unittest.TestCase):
             self.assertEqual(saved['torta_lista'], snapshot)
             self.assertEqual(saved['total'], 12345)
 
-    def test_ready_cake_agenda_total_is_repaired_from_saved_customer_summary(self):
+    def test_ready_cake_agenda_total_is_repaired_when_legacy_total_line_is_missing(self):
         import ready_cakes
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -241,7 +241,7 @@ class PosCakesAgendaTests(unittest.TestCase):
             )''')
             conn.execute(
                 'INSERT INTO agenda_eventos(id,tipo,total,ingredientes,fecha,hora_inicio) VALUES(?,?,?,?,?,?)',
-                (151, 'torta', 21410, '--- Torta lista para agendar ---\nTotal estimado pedido: $38.100', '2026-12-07', '11:00'),
+                (151, 'torta', 21410, '--- Torta lista para agendar ---', '2026-12-07', '11:00'),
             )
             snapshot = {
                 'kind': 'READY_CAKE', 'model_id': 41, 'size_id': 82,
